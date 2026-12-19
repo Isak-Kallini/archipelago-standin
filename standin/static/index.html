@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stand-in</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='5' fill='%23D3E7EC'/%3E%3Crect y='5' width='16' height='5' fill='%2378A9C5'/%3E%3Crect y='10' width='16' height='6' fill='%232D6491'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="masthead">
+  <div class="who">
+    <h1 id="slot-name">Stand-in</h1>
+    <p id="slot-meta" class="meta">Connecting…</p>
+  </div>
+  <div class="conn" id="conn" data-state="down">
+    <span class="lamp" aria-hidden="true"></span>
+    <span id="conn-text">Not connected</span>
+  </div>
+  <label class="dry" id="dry-wrap">
+    <input type="checkbox" id="dry-toggle" role="switch">
+    <span class="dry-track" aria-hidden="true"><span class="dry-knob"></span></span>
+    <span class="dry-text"><strong id="dry-title">Dry run</strong><span id="dry-sub">Sends are only logged</span></span>
+  </label>
+</header>
+
+<section class="chart" aria-labelledby="chart-title">
+  <div class="chart-head">
+    <h2 id="chart-title">What this slot can reach</h2>
+    <p id="logic-note" class="meta"></p>
+  </div>
+  <div class="gauge" id="gauge" role="group" aria-label="Filter by sphere"></div>
+  <div class="gauge-legend">
+    <p class="meta">Sphere 0 is in logic now. Each deeper sphere opens up once this slot's own items from the spheres above are found. Land needs items still in other players' worlds.</p>
+    <form id="sphere-form" class="sphere-form">
+      <label for="sphere-input">Send everything through sphere</label>
+      <input id="sphere-input" type="number" min="0" value="0" inputmode="numeric">
+      <button type="submit" class="btn">Preview</button>
+    </form>
+  </div>
+</section>
+
+<main class="work">
+  <section class="locations" aria-labelledby="loc-title">
+    <div class="toolbar">
+      <h2 id="loc-title">Missing locations <span id="loc-count" class="count"></span></h2>
+      <input id="search" type="search" placeholder="Find a location, item or player" aria-label="Search">
+      <select id="f-logic" aria-label="Logic">
+        <option value="">Any logic</option>
+        <option value="in_logic">In logic now</option>
+        <option value="later">Later sphere</option>
+        <option value="blocked">Blocked</option>
+      </select>
+      <select id="f-receiver" aria-label="Receiver"><option value="">Anyone's items</option></select>
+      <div class="chips" role="group" aria-label="Item type">
+        <button type="button" class="chip" data-class="progression" aria-pressed="false"><i class="dot c-progression"></i>Progression</button>
+        <button type="button" class="chip" data-class="useful" aria-pressed="false"><i class="dot c-useful"></i>Useful</button>
+        <button type="button" class="chip" data-class="filler" aria-pressed="false"><i class="dot c-filler"></i>Filler</button>
+        <button type="button" class="chip" data-class="trap" aria-pressed="false"><i class="dot c-trap"></i>Trap</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="loc-table">
+        <thead>
+          <tr>
+            <th scope="col"><button data-sort="sphere">Sphere</button></th>
+            <th scope="col"><button data-sort="location">Location</button></th>
+            <th scope="col"><button data-sort="item">Item</button></th>
+            <th scope="col"><button data-sort="receiver">For</button></th>
+            <th scope="col"><span class="sr">Action</span></th>
+          </tr>
+        </thead>
+        <tbody id="loc-body"></tbody>
+      </table>
+      <p id="loc-empty" class="empty" hidden></p>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-unblock" aria-selected="true" aria-controls="panel-unblock">Unblock a player</button>
+      <button role="tab" id="tab-log" aria-selected="false" aria-controls="panel-log">Send log</button>
+    </div>
+    <div id="panel-unblock" role="tabpanel" aria-labelledby="tab-unblock" class="panel">
+      <label for="unblock-player" class="field-label">Whose progression is stuck here?</label>
+      <select id="unblock-player"></select>
+      <ol id="unblock-list" class="unblock-list"></ol>
+      <p id="unblock-empty" class="empty" hidden></p>
+    </div>
+    <div id="panel-log" role="tabpanel" aria-labelledby="tab-log" class="panel" hidden>
+      <ol id="log-list" class="log-list"></ol>
+      <p id="log-empty" class="empty" hidden>Nothing sent yet.</p>
+    </div>
+  </aside>
+</main>
+
+<dialog id="preview" aria-labelledby="pv-title">
+  <form method="dialog" class="pv">
+    <h2 id="pv-title"></h2>
+    <p id="pv-summary" class="pv-summary"></p>
+    <ul id="pv-warnings" class="pv-warnings"></ul>
+    <div class="pv-scroll">
+      <table class="pv-table">
+        <thead><tr><th scope="col">Order</th><th scope="col">Location</th><th scope="col">Item</th><th scope="col">For</th><th scope="col">Sphere</th></tr></thead>
+        <tbody id="pv-body"></tbody>
+      </table>
+    </div>
+    <p id="pv-error" class="pv-error" role="alert" hidden></p>
+    <div class="pv-actions">
+      <button value="cancel" class="btn quiet">Cancel</button>
+      <button id="pv-go" value="go" class="btn send"></button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

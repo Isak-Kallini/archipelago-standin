@@ -1,0 +1,17 @@
+# Copy to config.yaml (git-ignored) and fill in.
+room_url: https://archipelago.gg/room/YOUR_ROOM_ID   # port is looked up (and the room woken) on every connect
+# server: archipelago.gg:38281                       # alternative to room_url: fixed address
+slot: AbsentPlayerName
+# game: TUNIC                                        # optional if player_yaml names one game
+password: null
+player_yaml: ./players/AbsentPlayerName.yaml
+apworlds: []                                         # extra .apworld files (custom/newer worlds)
+# Only for worlds that cannot rebuild from slot_data (TUNIC can, so these are unused for it):
+# spoiler: ./AP_12345_Spoiler.txt                    # rolled options for this slot are read from here
+# option_overrides: {keys_behind_bosses: "Yes"}       # wins over the spoiler
+data_dir: ./data
+expected_ap_version: 0.6.8
+dry_run: true                                        # initial value; the UI toggle is persisted
+web_host: 127.0.0.1
+web_port: 8080
+# web_password: change-me                            # HTTP Basic auth for the UI/API

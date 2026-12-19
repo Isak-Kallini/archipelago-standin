@@ -1,0 +1,16 @@
+# Subset of Archipelago 0.6.8 requirements.txt needed headless (no Kivy/GUI).
+colorama==0.4.6
+websockets==13.1
+PyYAML==6.0.3
+jellyfish==1.2.1
+jinja2==3.1.6
+schema==0.7.8
+bsdiff4==1.2.6
+platformdirs==4.10.1
+certifi==2026.2.25
+cython==3.2.4
+cymem==2.0.13
+orjson==3.11.7
+typing_extensions==4.15.0
+pathspec==1.0.4
+setuptools

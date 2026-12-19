@@ -1,0 +1,64 @@
+# archipelago-standin
+
+Connects to an Archipelago multiworld **as** an absent player's slot, works out which of
+their locations are in logic, and sends them in a controlled way (instead of `!release`).
+
+Status: **stage 3 done** (protocol client + scouting, logic + spheres, web UI). Auto mode and
+Docker follow.
+
+## How logic works
+
+The slot's world is rebuilt with Archipelago's own world code (generation up to, not
+including, fill) and evaluated with a `CollectionState` holding what the slot has received.
+
+- **slot_data mode** (exact): worlds that support Universal Tracker's regeneration hooks
+  (`interpret_slot_data` / `ut_can_gen_without_yaml`, e.g. TUNIC) rebuild from the server's
+  slot_data, including things options can't reproduce (entrance pairings etc.). No YAML needed.
+- **yaml mode** (fallback): the player's YAML is rolled; options that were `random` need their
+  rolled values via `spoiler:` or `option_overrides:`, otherwise logic is marked APPROXIMATE.
+- The rebuilt location ids must cover the server's list for the slot, or logic is disabled with
+  an error listing the differences (wrong options / apworld version).
+
+Spheres: sphere 0 = in logic now; sphere n+1 = reachable after also collecting this slot's own
+items from spheres ≤ n. "blocked" = needs items that are still in other players' worlds.
+
+## Setup (dev)
+
+```sh
+git clone --depth 1 --branch 0.6.8 https://github.com/ArchipelagoMW/Archipelago.git vendor/Archipelago
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements-ap.txt -r requirements.txt -r requirements-dev.txt
+(cd vendor/Archipelago && ../../.venv/bin/cythonize -b -i _speedups.pyx)   # needed by the test MultiServer
+```
+
+`AP_PATH` (or `ap_path` in the config) points at another AP checkout if needed. AP must
+match the multiworld's version (0.6.8 here); Python 3.12 or 3.13.
+
+## Use
+
+```sh
+cp config.example.yaml config.yaml   # edit
+.venv/bin/python -m standin scout -c config.yaml          # missing locations: sphere, item, receiver
+.venv/bin/python -m standin scout -c config.yaml --json
+.venv/bin/python -m standin watch -c config.yaml          # stay connected, reconnect on drops
+.venv/bin/python -m standin serve -c config.yaml          # the service + web UI (http://127.0.0.1:8080)
+```
+
+The web UI lists every missing location with its sphere, item and receiver (filter/sort on all
+of them), sends a single location, everything through sphere N, or the shortest in-logic plan
+that unblocks a chosen player. Every send is previewed first and confirmed. Dry run (on by
+default, persisted) logs instead of sending. Everything is logged in `data_dir/standin.sqlite3`.
+
+Set `web_password` (HTTP Basic, any username) if the port is reachable by anyone but you;
+`web_host: 0.0.0.0` to listen beyond localhost.
+
+`scout` sends nothing, but the server does announce "<slot> playing <game> has joined" to everyone.
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest
+```
+
+Generates a fixed 3-slot multiworld (TUNIC with entrance rando = absent slot, APQuest,
+ChecksFinder) and runs a real local MultiServer.

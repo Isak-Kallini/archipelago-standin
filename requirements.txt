@@ -1,0 +1,8 @@
+# Runtime deps of the stand-in service itself.
+# Archipelago's own requirements (for the pinned AP checkout) are installed separately,
+# see requirements-ap.txt.
+websockets==13.1
+PyYAML==6.0.3
+certifi
+fastapi==0.168.3
+uvicorn==0.58.0

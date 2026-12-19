@@ -1,0 +1,5 @@
+[submodule "vendor/Archipelago"]
+	path = vendor/Archipelago
+	url = https://github.com/ArchipelagoMW/Archipelago.git
+	shallow = true
+	ignore = dirty
