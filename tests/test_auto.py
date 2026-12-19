@@ -189,6 +189,31 @@ async def test_pauses_after_repeated_failures(rig: Rig, monkeypatch: pytest.Monk
     assert not auto.settings.enabled and "3 failed sends" in auto.waiting
 
 
+async def test_send_outcomes_are_logged_honestly(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing went out -> failed; went out but unconfirmed -> unconfirmed; never left pending."""
+    rig.sender.set_dry_run(False)
+    client = rig.client
+    first, second = sorted(client.state.missing)[:2]
+
+    async def socket_gone(msgs):  # type: ignore[no-untyped-def]
+        raise ConnectionError("socket closed")
+    monkeypatch.setattr(client, "_send", socket_gone)
+    with pytest.raises(SendError, match="ConnectionError"):
+        await rig.sender.send([first], source="manual")
+
+    async def swallowed(msgs):  # type: ignore[no-untyped-def]
+        pass  # "sent", but the server never hears of it, so it never confirms
+    real_send_checks = client.send_checks
+    monkeypatch.setattr(client, "_send", swallowed)
+    monkeypatch.setattr(client, "send_checks", lambda locs: real_send_checks(locs, timeout=0.2))
+    with pytest.raises(SendError, match="not confirmed"):
+        await rig.sender.send([second], source="auto")
+
+    statuses = {r["location_id"]: r["status"] for r in rig.store.recent_sends()}
+    assert statuses == {first: "failed", second: "unconfirmed"}
+    assert rig.auto._count_since(0) == 1  # unconfirmed auto sends count toward the caps
+
+
 async def test_live_auto_sends_for_real(rig: Rig) -> None:
     """Real clock, real server: auto mode checks locations one at a time."""
     clock = rig.clock

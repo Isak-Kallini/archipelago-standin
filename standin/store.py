@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS sends (
     sphere INTEGER,
     source TEXT NOT NULL,          -- manual | sphere | unblock | auto
     dry_run INTEGER NOT NULL,
-    status TEXT NOT NULL,          -- pending | sent | dry_run | failed
+    status TEXT NOT NULL,          -- pending | sent | dry_run | failed | unconfirmed
     error TEXT
 );
 CREATE INDEX IF NOT EXISTS sends_ts ON sends(ts);

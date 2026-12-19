@@ -248,7 +248,8 @@ async function loadLog() {
   const rows = await api("/api/log?limit=150");
   const list = $("#log-list");
   $("#log-empty").hidden = rows.length > 0;
-  const statusText = { sent: "Sent", dry_run: "Dry run", failed: "Failed", pending: "Pending" };
+  const statusText = { sent: "Sent", dry_run: "Dry run", failed: "Failed", pending: "Pending",
+    unconfirmed: "Not confirmed" };
   const sourceText = { manual: "manual", sphere: "sphere send", unblock: "unblock", auto: "auto" };
   list.replaceChildren(...rows.map((r) => el("li", {},
     el("span", { class: "when" },

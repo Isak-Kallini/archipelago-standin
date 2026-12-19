@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 STRATEGIES = ("lowest_sphere", "progression_first", "random")
 EXCLUDED_MODES = ("prefer_others", "never", "allow")
 SETTINGS_KEY = "auto"
+CAPPED_STATUSES = ("sent", "dry_run", "unconfirmed")   # send log statuses that count toward caps
 
 
 class AutoSettingsError(ValueError):
@@ -244,13 +245,14 @@ class AutoMode:
                                       (s.max_per_hour, 3600, "Hourly cap reached")):
             if limit and self._count_since(now - window) >= limit:
                 oldest_counted = self.store.nth_newest_send_ts(limit, now - window, source="auto",
-                                                               statuses=("sent", "dry_run"))
+                                                               statuses=CAPPED_STATUSES)
                 return reason, (oldest_counted or now) + window
         return None
 
     def _count_since(self, since: float) -> int:
-        """Auto sends in the window; dry-run ones count too, so dry runs behave like the real thing."""
-        return self.store.count_sends_since(since, source="auto", statuses=("sent", "dry_run"))
+        """Auto sends in the window. Dry-run ones count too, so dry runs behave like the real
+        thing, and so do unconfirmed ones, which may have reached the server."""
+        return self.store.count_sends_since(since, source="auto", statuses=CAPPED_STATUSES)
 
     # ------------------------------------------------------------------ choosing
 

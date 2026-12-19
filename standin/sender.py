@@ -4,7 +4,9 @@
   be executed once (manual, sphere and unblock flows). Auto mode calls ``send`` directly.
 * Global dry run: the send is logged as ``dry_run`` and nothing goes to the server.
 * Everything is written to the log *before* it is sent (status ``pending``) and updated
-  afterwards (``sent`` / ``failed``), so a crash mid-send leaves a trace.
+  afterwards: ``sent``; ``failed`` (nothing went out); or ``unconfirmed`` (it went out but
+  the server did not confirm it, so it may have been applied). A row stays ``pending`` only
+  if the process died mid-send.
 * The client below enforces the hard limits (own missing locations only, no goal).
 """
 from __future__ import annotations
@@ -18,7 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .client import NotReady, NotSendable, StandinClient
+from .client import StandinClient, Unconfirmed
 from .state import classification_label
 from .store import Store
 from .tracker import LogicTracker
@@ -61,7 +63,7 @@ class SendResult:
     batch: str
     locations: list[int]
     dry_run: bool
-    status: str               # sent | dry_run | failed
+    status: str               # sent | dry_run | failed | unconfirmed
     error: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -199,7 +201,12 @@ class Sender:
             else:
                 try:
                     await self.client.send_checks(locations)
-                except (NotSendable, NotReady, asyncio.TimeoutError) as e:
+                except Unconfirmed as e:
+                    # Sent, but not confirmed: it may have been applied. Don't call it failed.
+                    msg = f"sent, but not confirmed: {e}"
+                    self.store.update_status(ids, "unconfirmed", msg)
+                    result = SendResult(batch, list(locations), False, "unconfirmed", msg)
+                except Exception as e:  # noqa: BLE001 - nothing went out; the log must not stay pending
                     msg = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
                     self.store.update_status(ids, "failed", msg)
                     result = SendResult(batch, list(locations), False, "failed", msg)
@@ -215,6 +222,6 @@ class Sender:
                     await res
             except Exception:
                 log.exception("send listener failed")
-        if result.status == "failed":
+        if result.status in ("failed", "unconfirmed"):
             raise SendError(result.error or "send failed")
         return result

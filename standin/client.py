@@ -59,6 +59,13 @@ class NotReady(RuntimeError):
     pass
 
 
+class Unconfirmed(RuntimeError):
+    """LocationChecks went out, but the server did not confirm them (timeout or disconnect).
+
+    The checks may or may not have been applied; the next RoomUpdate or reconnect tells.
+    """
+
+
 class StandinClient:
     def __init__(self, config: Config, *, reconnect_delay: tuple[float, float] = (2.0, 60.0),
                  refused_delay: float = 300.0, stop_on_refusal: bool = False):
@@ -132,8 +139,9 @@ class StandinClient:
         """Send LocationChecks for our own missing locations.
 
         Every id must currently be in the server's missing list for this slot;
-        otherwise nothing is sent. With ``wait``, returns once the server has
-        confirmed all of them via RoomUpdate.
+        otherwise nothing is sent (``NotSendable``/``NotReady``). With ``wait``, returns
+        once the server has confirmed all of them via RoomUpdate, and raises
+        ``Unconfirmed`` if that does not happen (they may still have been applied).
         """
         ids = list(dict.fromkeys(location_ids))
         if not ids:
@@ -147,12 +155,17 @@ class StandinClient:
         if wait:
             fut = asyncio.get_running_loop().create_future()
             self._checked_waiters.append((set(ids), fut))
-        await self._send([{"cmd": "LocationChecks", "locations": ids}])
-        if fut is not None:
-            try:
-                await asyncio.wait_for(fut, timeout)
-            finally:
-                self._checked_waiters = [(s, f) for s, f in self._checked_waiters if f is not fut]
+        try:
+            await self._send([{"cmd": "LocationChecks", "locations": ids}])
+            if fut is not None:
+                try:
+                    await asyncio.wait_for(fut, timeout)
+                except asyncio.TimeoutError:
+                    raise Unconfirmed(f"the server did not confirm the checks within {timeout:.0f}s") from None
+                except NotReady as e:
+                    raise Unconfirmed(str(e)) from None
+        finally:
+            self._checked_waiters = [(s, f) for s, f in self._checked_waiters if f is not fut]
         return ids
 
     # ------------------------------------------------------------------ connection

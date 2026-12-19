@@ -226,7 +226,7 @@ tr:hover td.act .btn, td.act .btn:focus-visible { border-color: var(--ink); }
 .log-list .when { color: var(--ink-soft); font-size: .85rem; display: flex; justify-content: space-between; gap: .5rem; }
 .log-list .status-sent { color: var(--starboard); }
 .log-list .status-dry_run { color: var(--ink-soft); }
-.log-list .status-failed, .log-list .status-pending { color: var(--buoy); }
+.log-list .status-failed, .log-list .status-pending, .log-list .status-unconfirmed { color: var(--buoy); }
 
 .tag { margin-left: .5rem; padding: 0 .4rem; border-radius: var(--radius-s); font-size: .82rem;
   color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule); white-space: nowrap; }
