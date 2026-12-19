@@ -13,6 +13,8 @@ const ui = {
   filter: { text: "", logic: "", receiver: "", classes: new Set(), sphere: null },
   preview: null,
   tab: "unblock",
+  auto: null,
+  autoDirty: false,
 };
 
 // ------------------------------------------------------------------ helpers
@@ -71,6 +73,10 @@ function renderStatus() {
   else if (s.connected) { conn.dataset.state = "sync"; $("#conn-text").textContent = "Syncing…"; }
   else { conn.dataset.state = "down"; $("#conn-text").textContent = s.last_error ? `Reconnecting: ${s.last_error}` : "Connecting…"; }
 
+  const badge = $("#auto-badge");
+  badge.hidden = !s.auto.enabled;
+  badge.textContent = s.auto.waiting === "Waiting for the next send" && s.auto.next_at
+    ? `Auto mode on, next send ${clockTime(s.auto.next_at)}` : `Auto mode on: ${s.auto.waiting.toLowerCase()}`;
   const dry = $("#dry-toggle");
   dry.checked = s.dry_run;
   document.body.classList.toggle("live", !s.dry_run);
@@ -156,7 +162,7 @@ function renderTable() {
       : el("div", { class: "depth", dataset: { depth: depthOf(r.sphere) } }, el("span", {}, r.sphere));
     frag.append(el("tr", {},
       el("td", { class: "sphere" }, depth),
-      el("td", {}, r.location),
+      el("td", {}, r.location, r.excluded ? el("span", { class: "tag", title: "The world marks this location as excluded: it never holds progression" }, "excluded") : null),
       el("td", { class: "item" }, el("i", { class: `dot c-${r.classification || "unknown"}`, title: r.classification || "unknown" }), r.item ?? "Not scouted"),
       el("td", { class: r.receiver_slot === meSlot ? "recv me" : "recv" }, r.receiver_slot === meSlot ? "This slot" : (r.receiver ?? "")),
       el("td", { class: "act" }, el("button", {
@@ -279,6 +285,92 @@ async function executePreview() {
   }
 }
 
+// ------------------------------------------------------------------ auto mode
+
+function clockTime(epochSeconds) {
+  return `around ${new Date(epochSeconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function minutesUntil(epochSeconds) {
+  const m = Math.round((epochSeconds * 1000 - Date.now()) / 60000);
+  return m <= 0 ? "any moment" : `in ${plural(m, "minute")}`;
+}
+
+async function loadAuto() {
+  ui.auto = await api("/api/auto");
+  renderAuto();
+}
+
+function renderAuto() {
+  const a = ui.auto;
+  const s = a.settings;
+  const live = ui.status && !ui.status.dry_run;
+  let state = "Paused";
+  if (s.enabled) {
+    if (a.waiting === "Waiting for the next send" && a.next_at) state = `Next send ${clockTime(a.next_at)}`;
+    else if (a.resumes_at) state = `${a.waiting}, sending again ${clockTime(a.resumes_at)}`;
+    else state = a.waiting;
+  }
+  $("#auto-state").textContent = state;
+  const detail = [];
+  if (s.enabled && a.next_at && a.waiting === "Waiting for the next send") detail.push(`That is ${minutesUntil(a.next_at)}.`);
+  if (s.enabled && !live) detail.push("Dry run is on, so auto sends are only logged.");
+  if (a.last) {
+    const when = new Date(a.last.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const what = a.last.location ?? `location ${a.last.location_id}`;
+    detail.push(a.last.status === "failed" ? `Last attempt at ${when} failed: ${a.last.error}` :
+      `Last ${a.last.status === "dry_run" ? "logged" : "sent"}: ${what} at ${when}.`);
+  }
+  $("#auto-detail").textContent = detail.join(" ");
+  $("#auto-hour").textContent = s.max_per_hour ? `${a.sent_last_hour} of ${s.max_per_hour}` : String(a.sent_last_hour);
+  $("#auto-day").textContent = s.max_per_day ? `${a.sent_last_day} of ${s.max_per_day}` : String(a.sent_last_day);
+  $("#auto-cands").textContent = String(a.candidates);
+  const toggle = $("#auto-toggle");
+  toggle.textContent = s.enabled ? "Pause auto mode" : "Start auto mode";
+  toggle.classList.toggle("pause", s.enabled);
+  toggle.classList.toggle("dry", !live);
+  if (!ui.autoDirty) {
+    $("#a-interval").value = s.interval_minutes;
+    $("#a-jitter").value = s.jitter_percent;
+    $("#a-strategy").value = s.strategy;
+    $("#a-excluded").value = s.excluded;
+    $("#a-hour").value = s.max_per_hour;
+    $("#a-day").value = s.max_per_day;
+    $("#a-approx").checked = s.allow_approximate;
+  }
+}
+
+async function toggleAuto() {
+  const enable = !ui.auto.settings.enabled;
+  if (enable && ui.status && !ui.status.dry_run &&
+      !confirm("Start auto mode with dry run off? It will send locations to the multiworld for real, one at a time.")) return;
+  try {
+    ui.auto = await api("/api/auto", { enabled: enable });
+    toast(enable ? "Auto mode started" : "Auto mode paused");
+    renderAuto();
+    refresh();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function saveAuto(e) {
+  e.preventDefault();
+  const body = {
+    interval_minutes: Number($("#a-interval").value),
+    jitter_percent: Number($("#a-jitter").value),
+    strategy: $("#a-strategy").value,
+    excluded: $("#a-excluded").value,
+    max_per_hour: Number($("#a-hour").value),
+    max_per_day: Number($("#a-day").value),
+    allow_approximate: $("#a-approx").checked,
+  };
+  try {
+    ui.auto = await api("/api/auto", body);
+    ui.autoDirty = false;
+    $("#auto-saved").textContent = "Settings saved";
+    renderAuto();
+  } catch (err) { $("#auto-saved").textContent = err.message; }
+}
+
 // ------------------------------------------------------------------ refresh loop
 
 let refreshing = false;
@@ -295,6 +387,7 @@ async function refresh() {
     renderTable();
     if (playersChanged) renderUnblockPlayers();
     if (ui.tab === "log") await loadLog();
+    else if (ui.tab === "auto") await loadAuto();
     else if ($("#unblock-player").value) await loadUnblock();
   } catch (e) {
     $("#conn").dataset.state = "down";
@@ -344,7 +437,11 @@ function wire() {
   });
   $("#dry-toggle").addEventListener("change", async (e) => {
     const wantDry = e.target.checked;
-    if (!wantDry && !confirm("Turn off dry run? From now on, confirmed sends go to the multiworld for real.")) {
+    const autoOn = ui.status?.auto?.enabled;
+    const question = autoOn
+      ? "Turn off dry run? Auto mode is running and will start sending locations to the multiworld for real."
+      : "Turn off dry run? From now on, confirmed sends go to the multiworld for real.";
+    if (!wantDry && !confirm(question)) {
       e.target.checked = true;
       return;
     }
@@ -354,16 +451,23 @@ function wire() {
   });
   $("#pv-go").addEventListener("click", (e) => { e.preventDefault(); executePreview(); });
   $("#unblock-player").addEventListener("change", loadUnblock);
-  for (const [name, other] of [["unblock", "log"], ["log", "unblock"]]) {
-    $(`#tab-${name}`).addEventListener("click", () => {
-      ui.tab = name;
-      $(`#tab-${name}`).setAttribute("aria-selected", "true");
-      $(`#tab-${other}`).setAttribute("aria-selected", "false");
-      $(`#panel-${name}`).hidden = false;
-      $(`#panel-${other}`).hidden = true;
-      if (name === "log") loadLog().catch((err) => toast(err.message, true)); else loadUnblock();
-    });
+  for (const name of TABS) $(`#tab-${name}`).addEventListener("click", () => showTab(name));
+  $("#auto-badge").addEventListener("click", () => showTab("auto"));
+  $("#auto-toggle").addEventListener("click", toggleAuto);
+  $("#auto-form").addEventListener("input", () => { ui.autoDirty = true; $("#auto-saved").textContent = ""; });
+  $("#auto-form").addEventListener("submit", saveAuto);
+  setInterval(() => { if (ui.auto) renderAuto(); }, 15000);
+}
+
+const TABS = ["unblock", "auto", "log"];
+function showTab(name) {
+  ui.tab = name;
+  for (const t of TABS) {
+    $(`#tab-${t}`).setAttribute("aria-selected", String(t === name));
+    $(`#panel-${t}`).hidden = t !== name;
   }
+  const load = { unblock: loadUnblock, auto: loadAuto, log: loadLog }[name];
+  Promise.resolve(load()).catch((err) => toast(err.message, true));
 }
 
 wire();

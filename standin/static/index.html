@@ -13,9 +13,12 @@
     <h1 id="slot-name">Stand-in</h1>
     <p id="slot-meta" class="meta">Connecting…</p>
   </div>
-  <div class="conn" id="conn" data-state="down">
-    <span class="lamp" aria-hidden="true"></span>
-    <span id="conn-text">Not connected</span>
+  <div class="status-col">
+    <div class="conn" id="conn" data-state="down">
+      <span class="lamp" aria-hidden="true"></span>
+      <span id="conn-text">Not connected</span>
+    </div>
+    <button type="button" class="auto-badge" id="auto-badge" hidden></button>
   </div>
   <label class="dry" id="dry-wrap">
     <input type="checkbox" id="dry-toggle" role="switch">
@@ -78,7 +81,8 @@
 
   <aside class="side">
     <div class="tabs" role="tablist">
-      <button role="tab" id="tab-unblock" aria-selected="true" aria-controls="panel-unblock">Unblock a player</button>
+      <button role="tab" id="tab-unblock" aria-selected="true" aria-controls="panel-unblock">Unblock</button>
+      <button role="tab" id="tab-auto" aria-selected="false" aria-controls="panel-auto">Auto mode</button>
       <button role="tab" id="tab-log" aria-selected="false" aria-controls="panel-log">Send log</button>
     </div>
     <div id="panel-unblock" role="tabpanel" aria-labelledby="tab-unblock" class="panel">
@@ -86,6 +90,40 @@
       <select id="unblock-player"></select>
       <ol id="unblock-list" class="unblock-list"></ol>
       <p id="unblock-empty" class="empty" hidden></p>
+    </div>
+    <div id="panel-auto" role="tabpanel" aria-labelledby="tab-auto" class="panel" hidden>
+      <p id="auto-state" class="auto-state">Paused</p>
+      <p id="auto-detail" class="meta"></p>
+      <dl class="auto-figures">
+        <div><dt>Last hour</dt><dd id="auto-hour">0</dd></div>
+        <div><dt>Last 24 hours</dt><dd id="auto-day">0</dd></div>
+        <div><dt>In logic now</dt><dd id="auto-cands">0</dd></div>
+      </dl>
+      <button type="button" id="auto-toggle" class="btn send dry auto-toggle">Start auto mode</button>
+      <form id="auto-form" class="auto-form">
+        <p class="sentence">Send one location every
+          <input id="a-interval" type="number" min="0.05" step="any" required aria-label="Interval in minutes"> minutes,
+          give or take <input id="a-jitter" type="number" min="0" max="90" step="1" required aria-label="Jitter percent"> %.</p>
+        <label for="a-strategy" class="field-label">Which location to pick</label>
+        <select id="a-strategy">
+          <option value="lowest_sphere">Earliest in a normal playthrough</option>
+          <option value="progression_first">Progression for other players first</option>
+          <option value="random">Any, at random</option>
+        </select>
+        <label for="a-excluded" class="field-label">Excluded locations</label>
+        <select id="a-excluded">
+          <option value="prefer_others">Only when nothing else is in logic</option>
+          <option value="never">Never</option>
+          <option value="allow">Like any other location</option>
+        </select>
+        <p class="sentence">At most <input id="a-hour" type="number" min="0" step="1" required aria-label="Per hour"> per hour
+          and <input id="a-day" type="number" min="0" step="1" required aria-label="Per day"> per 24 hours. 0 means no limit.</p>
+        <label class="check"><input id="a-approx" type="checkbox"> Keep running when logic is approximate</label>
+        <div class="auto-actions">
+          <span id="auto-saved" class="meta" aria-live="polite"></span>
+          <button type="submit" class="btn">Save settings</button>
+        </div>
+      </form>
     </div>
     <div id="panel-log" role="tabpanel" aria-labelledby="tab-log" class="panel" hidden>
       <ol id="log-list" class="log-list"></ol>

@@ -109,5 +109,20 @@ class Store:
             return int(self._db.execute(q, args).fetchone()[0])
 
 
+    def nth_newest_send_ts(self, n: int, since: float, *, source: str | None = None,
+                           statuses: tuple[str, ...] = ("sent",)) -> float | None:
+        """Timestamp of the n-th newest matching send (1 = newest) within the window, if any."""
+        q = f"SELECT ts FROM sends WHERE ts >= ? AND status IN ({','.join('?' * len(statuses))})"
+        args: list[Any] = [since, *statuses]
+        if source:
+            q += " AND source = ?"
+            args.append(source)
+        q += " ORDER BY ts DESC LIMIT 1 OFFSET ?"
+        args.append(n - 1)
+        with self._lock:
+            row = self._db.execute(q, args).fetchone()
+        return float(row[0]) if row else None
+
+
 def now() -> float:
     return time.time()

@@ -104,10 +104,14 @@ async def test_caps(rig: Rig) -> None:
     auto = rig.auto
     auto.update({"enabled": True, "interval_minutes": 1, "jitter_percent": 0, "max_per_hour": 2, "max_per_day": 3})
     sent = []
+    first_at = rig.clock() + 61
     for _ in range(3):
         rig.clock.advance(61)
         sent.append(await auto.tick())
     assert sent[0] and sent[1] and sent[2] is None and auto.waiting == "Hourly cap reached"
+    assert auto.resumes_at == first_at + 3600   # the first of the two sends leaves the window
+    rig.clock.advance(1)
+    assert await auto.tick() is None and auto.waiting == "Hourly cap reached"  # reported before it is due
     rig.clock.advance(3600)
     assert await auto.tick() is not None
     rig.clock.advance(3600)

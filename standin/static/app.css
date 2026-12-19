@@ -57,6 +57,12 @@ button, input, select { font: inherit; color: inherit; }
   padding: 1.25rem 2rem 1rem;
 }
 .who h1 { font-size: 2.4rem; line-height: 1.05; }
+.status-col { display: grid; justify-items: end; gap: .3rem; }
+.auto-badge {
+  border: 1px solid var(--d4); background: var(--d0); color: var(--ink); border-radius: 1rem;
+  padding: .1rem .7rem; font-size: .9rem; cursor: pointer;
+}
+body.live .auto-badge { border-color: var(--buoy); background: #f8e7e4; }
 .conn { display: flex; align-items: center; gap: .5rem; color: var(--ink-soft); }
 .lamp { width: .7rem; height: .7rem; border-radius: 50%; background: var(--land-line); }
 .conn[data-state="up"] .lamp { background: var(--starboard); }
@@ -220,6 +226,24 @@ tr:hover td.act .btn, td.act .btn:focus-visible { border-color: var(--ink); }
 .log-list .status-sent { color: var(--starboard); }
 .log-list .status-dry_run { color: var(--ink-soft); }
 .log-list .status-failed, .log-list .status-pending { color: var(--buoy); }
+
+.tag { margin-left: .5rem; padding: 0 .4rem; border-radius: var(--radius-s); font-size: .82rem;
+  color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule); white-space: nowrap; }
+
+.auto-state { margin: 0; font-size: 1.35rem; font-weight: 600; line-height: 1.2; }
+.auto-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .9rem 0; }
+.auto-figures div { padding: .4rem .5rem; background: var(--paper); border-radius: var(--radius-s); }
+.auto-figures dt { font-size: .82rem; color: var(--ink-soft); }
+.auto-figures dd { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.auto-toggle { width: 100%; padding: .55rem; text-align: center; }
+.btn.send.auto-toggle.pause { background: var(--paper-hi); color: var(--ink); border-color: var(--ink); }
+.btn.send.auto-toggle.pause:hover { background: var(--d0); }
+.auto-form { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid var(--rule); display: grid; gap: .55rem; }
+.auto-form .sentence { margin: 0; line-height: 2; }
+.auto-form input[type="number"] { width: 3.8rem; padding: .2rem .35rem; border: 1px solid var(--rule); border-radius: var(--radius-s); background: #fff; }
+.auto-form .field-label { margin: .25rem 0 0; }
+.check { display: flex; gap: .5rem; align-items: center; }
+.auto-actions { display: flex; justify-content: flex-end; align-items: center; gap: .75rem; }
 
 /* ---------------------------------------------------------------- dialog */
 dialog {

@@ -3,8 +3,8 @@
 Connects to an Archipelago multiworld **as** an absent player's slot, works out which of
 their locations are in logic, and sends them in a controlled way (instead of `!release`).
 
-Status: **stage 3 done** (protocol client + scouting, logic + spheres, web UI). Auto mode and
-Docker follow.
+Status: **stage 4 done** (protocol client + scouting, logic + spheres, web UI, auto mode).
+Docker follows.
 
 ## How logic works
 
@@ -48,6 +48,23 @@ The web UI lists every missing location with its sphere, item and receiver (filt
 of them), sends a single location, everything through sphere N, or the shortest in-logic plan
 that unblocks a chosen player. Every send is previewed first and confirmed. Dry run (on by
 default, persisted) logs instead of sending. Everything is logged in `data_dir/standin.sqlite3`.
+
+### Auto mode
+
+Simulates a slow, steady player: every *interval* (± jitter) it sends one location that is
+in logic **now** (sphere 0), never deeper. Pick which one by:
+
+- **Earliest in a normal playthrough**: lowest sphere when holding only the starting
+  inventory, then whatever has been in logic longest.
+- **Progression for other players first**: helps others along; falls back to the above.
+- **Any, at random**.
+
+Locations the world marks as excluded (they never hold progression) are used only when
+nothing else is in logic, never, or like any other, as you choose. Hourly and 24-hour caps
+are rolling windows. Auto mode holds (without losing its place) while disconnected, while
+logic is unavailable, and while logic is approximate unless you allow that; it pauses itself
+after three failed sends. Settings and the on/off state survive restarts; after a restart it
+waits a fresh interval before sending. Dry run applies to auto mode too.
 
 Set `web_password` (HTTP Basic, any username) if the port is reachable by anyone but you;
 `web_host: 0.0.0.0` to listen beyond localhost.

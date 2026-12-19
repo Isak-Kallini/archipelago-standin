@@ -101,6 +101,7 @@ class AutoMode:
         self.clock = clock
         self.rng = rng or random.Random()
         self.next_at: float | None = None
+        self.resumes_at: float | None = None     # when a reached cap frees up again
         self.waiting: str = "Paused"
         self.last: dict[str, Any] | None = None
         self.failures = 0
@@ -188,6 +189,11 @@ class AutoMode:
             return None
         if self.next_at is None:
             self.next_at = now + self._delay()
+        cap = self._cap(now)
+        self.resumes_at = cap[1] if cap else None
+        if cap:
+            self.waiting = cap[0]
+            return None
         if now < self.next_at:
             self.waiting = "Waiting for the next send"
             return None
@@ -229,10 +235,17 @@ class AutoMode:
             return f"Waiting for logic ({self.tracker.error or self.tracker.status})"
         if not self.tracker.world.report.exact and not s.allow_approximate:
             return "Logic is approximate; auto mode is held (allow approximate logic to override)"
-        if s.max_per_hour and self._count_since(now - 3600) >= s.max_per_hour:
-            return "Hourly cap reached"
-        if s.max_per_day and self._count_since(now - 86400) >= s.max_per_day:
-            return "Daily cap reached"
+        return None
+
+    def _cap(self, now: float) -> tuple[str, float] | None:
+        """(reason, time the window frees a slot) if an hourly/daily cap is reached."""
+        s = self.settings
+        for limit, window, reason in ((s.max_per_day, 86400, "Daily cap reached"),
+                                      (s.max_per_hour, 3600, "Hourly cap reached")):
+            if limit and self._count_since(now - window) >= limit:
+                oldest_counted = self.store.nth_newest_send_ts(limit, now - window, source="auto",
+                                                               statuses=("sent", "dry_run"))
+                return reason, (oldest_counted or now) + window
         return None
 
     def _count_since(self, since: float) -> int:
@@ -294,6 +307,7 @@ class AutoMode:
         return {
             "settings": asdict(s),
             "next_at": self.next_at,
+            "resumes_at": self.resumes_at,
             "seconds_to_next": max(0.0, self.next_at - now) if self.next_at else None,
             "waiting": self.waiting,
             "last": self.last,
