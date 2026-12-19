@@ -75,7 +75,7 @@ logic is turned off and the page explains what doesn't match.
 Requires Python 3.12 or 3.13.
 
 ```sh
-git clone --recursive https://github.com/<you>/archipelago-standin.git
+git clone --recursive https://github.com/isak-kallini/archipelago-standin.git
 cd archipelago-standin
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements-ap.txt -r requirements.txt -r requirements-dev.txt
