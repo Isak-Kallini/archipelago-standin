@@ -55,15 +55,40 @@ class LogicBuildError(RuntimeError):
 
 # ---------------------------------------------------------------------------- world loading
 
+_quiet_lock = threading.Lock()
+_quiet_levels: list[int] = []        # levels asked for by the quiet blocks active right now
+_quiet_saved: tuple[int, int] = (logging.NOTSET, logging.NOTSET)
+
+
 @contextlib.contextmanager
 def _quiet_logging(level: int = logging.CRITICAL) -> Iterator[None]:
+    """Hide AP's chatty logging (it logs through the root logger) while generating.
+
+    Raises the root logger's level, which is process-wide, so it is reference-counted:
+    blocks can overlap across threads (a build and an apworld load) without leaving the
+    root level stuck. The ``standin`` logger is pinned to the old level meanwhile, so the
+    service's own messages (e.g. sends) are not hidden.
+    """
+    global _quiet_saved
     root = logging.getLogger()
-    old = root.level
-    root.setLevel(level)
+    ours = logging.getLogger("standin")
+    with _quiet_lock:
+        if not _quiet_levels:
+            _quiet_saved = (root.level, ours.level)
+            if ours.level == logging.NOTSET:
+                ours.setLevel(root.getEffectiveLevel())
+        _quiet_levels.append(level)
+        root.setLevel(min(_quiet_levels))
     try:
         yield
     finally:
-        root.setLevel(old)
+        with _quiet_lock:
+            _quiet_levels.remove(level)
+            if _quiet_levels:
+                root.setLevel(min(_quiet_levels))
+            else:
+                root.setLevel(_quiet_saved[0])
+                ours.setLevel(_quiet_saved[1])
 
 
 @dataclass

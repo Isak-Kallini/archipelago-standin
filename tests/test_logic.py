@@ -206,3 +206,29 @@ def test_ut_version_shim_only_exposes_version_and_is_removed() -> None:
 
 def test_tunic_build_does_not_touch_ut(tunic: LogicWorld) -> None:
     assert tunic.report.notes == []
+
+
+def test_quiet_logging_overlaps_without_sticking_and_keeps_our_logs() -> None:
+    """A build and an apworld load can be quiet at the same time on different threads, and
+    finish in either order; the service's own logger stays audible throughout."""
+    import logging
+
+    from standin.logic import _quiet_logging
+
+    root, ours = logging.getLogger(), logging.getLogger("standin")
+    saved = (root.level, ours.level)
+    root.setLevel(logging.INFO)
+    ours.setLevel(logging.NOTSET)
+    try:
+        build, load = _quiet_logging(logging.ERROR), _quiet_logging(logging.CRITICAL)
+        build.__enter__()
+        load.__enter__()
+        assert root.level >= logging.ERROR
+        assert logging.getLogger("standin.sender").isEnabledFor(logging.INFO)
+        build.__exit__(None, None, None)  # the first one in leaves first
+        assert root.level == logging.CRITICAL
+        load.__exit__(None, None, None)
+        assert (root.level, ours.level) == (logging.INFO, logging.NOTSET)
+    finally:
+        root.setLevel(saved[0])
+        ours.setLevel(saved[1])
