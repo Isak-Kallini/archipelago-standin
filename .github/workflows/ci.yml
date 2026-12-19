@@ -1,0 +1,48 @@
+# Lint and the full test suite (it generates a small multiworld and runs a local MultiServer;
+# nothing here connects to archipelago.gg).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-ap.txt -r requirements.txt -r requirements-dev.txt
+          (cd vendor/Archipelago && ../../.venv/bin/cythonize -b -i _speedups.pyx)
+      - name: Lint
+        run: .venv/bin/python -m pyflakes standin tests
+      - name: Test
+        run: .venv/bin/python -m pytest
+        env:
+          SKIP_REQUIREMENTS_UPDATE: "1"
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t archipelago-standin .

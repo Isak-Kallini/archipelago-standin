@@ -34,6 +34,26 @@ async def test_connects_as_game_client_and_scouts_everything(standin: StandinCli
     assert "[Hint]" not in log
 
 
+async def test_only_sends_what_a_plain_game_client_sends(server: MultiServer, tmp_path: Path) -> None:
+    """The safety invariants in AGENTS.md, as seen on the wire."""
+    client = StandinClient(make_config(server, tmp_path))
+    sent: list[dict] = []
+    real_send = client._send
+
+    async def recording(msgs):  # type: ignore[no-untyped-def]
+        sent.extend(msgs)
+        await real_send(msgs)
+    client._send = recording  # type: ignore[method-assign]
+    async with running(client):
+        pass
+    cmds = {m["cmd"] for m in sent}
+    assert cmds <= {"Connect", "GetDataPackage", "LocationScouts", "Sync"}
+    (connect,) = [m for m in sent if m["cmd"] == "Connect"]
+    assert connect["game"] == "TUNIC" and connect["tags"] == [] and connect["items_handling"] == 0b111
+    scouts = [m for m in sent if m["cmd"] == "LocationScouts"]
+    assert scouts and all(m["create_as_hint"] == 0 for m in scouts)
+
+
 async def test_received_items_include_own_world_and_start_inventory(standin: StandinClient) -> None:
     # Nothing has been checked yet, so received == starting inventory (possibly empty) and nothing else.
     assert all(i.location < 0 or i.player == 0 for i in standin.state.received)
