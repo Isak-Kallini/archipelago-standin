@@ -7,6 +7,11 @@ reachable in a real playthrough, and checks them for you. You can do it by hand,
 time, or slowly and automatically. It's a gentler alternative to `!release`: the other players
 get their items in a believable order instead of all at once.
 
+> [!WARNING]
+> This project is entirely vibe-coded: it was written by an AI (Claude) and reviewed only by
+> trying it out, not line by line. It has tests, but expect rough edges. Keep dry run on until
+> you trust what it would send, and use it at your own risk.
+
 ## Getting started
 
 Run it with Docker (or `podman-compose`):
