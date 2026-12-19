@@ -244,6 +244,7 @@ class Service:
             "last_error": self.client.last_error,
             "server_version": ".".join(map(str, st.server_version)) if st.server_version else None,
             "generator_version": ".".join(map(str, st.generator_version)) if st.generator_version else None,
+            "ap_version": ".".join(map(str, apenv.ap_version())),
             "dry_run": self.sender.dry_run,
             "counts": {"missing": len(st.missing), "checked": len(st.checked), "received": len(st.received)},
             "logic": {

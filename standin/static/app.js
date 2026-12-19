@@ -114,6 +114,10 @@ function renderStatus() {
   } else {
     note.textContent = "Logic starts once connected.";
   }
+  if (s.generator_version && s.generator_version !== s.ap_version) {
+    note.textContent += ` The multiworld was generated with Archipelago ${s.generator_version}; this service runs ${s.ap_version}, so logic may differ.`;
+    note.classList.add("warn");
+  }
   renderGauge();
 }
 

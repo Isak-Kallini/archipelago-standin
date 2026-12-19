@@ -1,0 +1,20 @@
+services:
+  standin:
+    build: .
+    image: archipelago-standin:latest
+    container_name: archipelago-standin
+    restart: unless-stopped
+    ports:
+      # Reachable from your network. Set STANDIN_WEB_PASSWORD (in .env or here) if anyone else
+      # can reach this port: the UI can send locations and run uploaded apworld code.
+      - "8080:8080"
+    volumes:
+      - standin-data:/data
+    environment:
+      STANDIN_WEB_PASSWORD: ${STANDIN_WEB_PASSWORD:-}
+      TZ: ${TZ:-UTC}
+
+volumes:
+  # A named volume is owned by the container user automatically. To use a host folder
+  # instead (./data:/data), create it first and give it to uid 1000: sudo chown 1000 data
+  standin-data:

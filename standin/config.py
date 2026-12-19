@@ -48,7 +48,7 @@ class Config:
     apworlds: list[Path] = field(default_factory=list)
     data_dir: Path = Path("data")
     ap_path: Path | None = None
-    expected_ap_version: str | None = "0.6.8"
+    expected_ap_version: str | None = None  # unused; accepted so older config files still load
     dry_run: bool = True
     # Logic fallback (worlds that cannot rebuild from slot_data): rolled values of options that
     # were random in the YAML. `spoiler` is parsed for this slot; `option_overrides` wins over it.

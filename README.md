@@ -3,8 +3,34 @@
 Connects to an Archipelago multiworld **as** an absent player's slot, works out which of
 their locations are in logic, and sends them in a controlled way (instead of `!release`).
 
-Status: **stage 4 done** (protocol client + scouting, logic + spheres, web UI, auto mode).
-Docker follows.
+Status: **stage 5 done** (protocol client + scouting, logic + spheres, web UI, auto mode,
+setup in the web UI, Docker).
+
+## Run it on a server (Docker)
+
+```sh
+git clone https://github.com/<you>/archipelago-standin.git && cd archipelago-standin
+docker compose up -d --build          # or: podman-compose up -d --build
+```
+
+Open `http://<server>:8080`. The Setup page opens until the slot is set up:
+
+1. Paste the room link and choose **Find slots**. This reads the room's player list without
+   joining the room. Pick the slot to stand in for. Or give a server address, slot name and game.
+2. Upload the slot's player YAML and any apworlds the game needs (games that ship with
+   Archipelago need none). Picking a slot preselects the files that match it.
+3. **Save and connect**. Everything is kept in the `standin-data` volume and survives restarts
+   and image rebuilds.
+
+The image clones Archipelago at build time (`AP_VERSION` build arg, default 0.6.8). It must
+match the version the multiworld was generated with. Set `STANDIN_WEB_PASSWORD` (in `.env` or the
+compose file) if anyone but you can reach the port: the UI can send locations, and uploaded
+apworlds are code that runs in the service. To add it to an existing compose stack, copy the
+`standin` service and its volume from `compose.yaml`.
+
+Apworlds load while the service runs. An apworld for a game that is already loaded (another
+version of it, or a game built into Archipelago) needs a restart, which the Setup page offers.
+Apworlds that need extra Python packages are not supported.
 
 ## How logic works
 
@@ -34,15 +60,19 @@ python3.12 -m venv .venv
 `AP_PATH` (or `ap_path` in the config) points at another AP checkout if needed. AP must
 match the multiworld's version (0.6.8 here); Python 3.12 or 3.13.
 
-## Use
+## Use without Docker
 
 ```sh
-cp config.example.yaml config.yaml   # edit
+cp config.example.yaml config.yaml   # optional for serve: only startup settings are needed
 .venv/bin/python -m standin scout -c config.yaml          # missing locations: sphere, item, receiver
 .venv/bin/python -m standin scout -c config.yaml --json
 .venv/bin/python -m standin watch -c config.yaml          # stay connected, reconnect on drops
 .venv/bin/python -m standin serve -c config.yaml          # the service + web UI (http://127.0.0.1:8080)
 ```
+
+With `serve`, the slot setup (room, slot, password, files) is done on the web UI's Setup page
+and saved in `data_dir`. Slot settings in `config.yaml` only fill in the setup the first time.
+`scout` and `watch` read them from `config.yaml` directly.
 
 The web UI lists every missing location with its sphere, item and receiver (filter/sort on all
 of them), sends a single location, everything through sphere N, or the shortest in-logic plan
@@ -67,7 +97,10 @@ after three failed sends. Settings and the on/off state survive restarts; after 
 waits a fresh interval before sending. Dry run applies to auto mode too.
 
 Set `web_password` (HTTP Basic, any username) if the port is reachable by anyone but you;
-`web_host: 0.0.0.0` to listen beyond localhost.
+`web_host: 0.0.0.0` to listen beyond localhost. Every setting can also come from the
+environment as `STANDIN_<NAME>` (e.g. `STANDIN_WEB_PASSWORD`, `STANDIN_DATA_DIR`).
+
+Changing the slot or room in Setup turns dry run back on and pauses auto mode.
 
 `scout` sends nothing, but the server does announce "<slot> playing <game> has joined" to everyone.
 

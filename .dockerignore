@@ -1,0 +1,6 @@
+# Only the service code and requirement lists go into the image; Archipelago is cloned at build.
+*
+!standin/
+!requirements.txt
+!requirements-ap.txt
+**/__pycache__
