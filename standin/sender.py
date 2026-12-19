@@ -20,7 +20,7 @@ from typing import Any
 
 from .client import NotReady, NotSendable, StandinClient
 from .state import classification_label
-from .store import Store, now
+from .store import Store
 from .tracker import LogicTracker
 
 log = logging.getLogger(__name__)
@@ -70,8 +70,10 @@ class SendResult:
 
 
 class Sender:
-    def __init__(self, client: StandinClient, tracker: LogicTracker, store: Store, *, default_dry_run: bool = True):
+    def __init__(self, client: StandinClient, tracker: LogicTracker, store: Store, *, default_dry_run: bool = True,
+                 clock: Callable[[], float] = time.time):
         self.client = client
+        self.clock = clock
         self.tracker = tracker
         self.store = store
         self._default_dry_run = default_dry_run
@@ -177,7 +179,7 @@ class Sender:
             dry = self.dry_run
             batch = secrets.token_hex(6)
             ev = self.tracker.evaluation
-            ts = now()
+            ts = self.clock()
             rows = []
             for loc in locations:
                 scout = st.scouts.get(loc)

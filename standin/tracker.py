@@ -35,6 +35,13 @@ class LogicTracker:
         self.error_details: dict[str, Any] = {}
         self.world: LogicWorld | None = None
         self.evaluation: Evaluation | None = None
+        # Location -> sphere when holding only the starting inventory (a "normal playthrough"
+        # order); None if it needs items from other worlds. Computed once per build.
+        self.early_sphere: dict[int, int | None] = {}
+        # Location -> evaluation counter at which it was first seen in logic.
+        self.first_in_logic: dict[int, int] = {}
+        self.excluded: frozenset[int] = frozenset()
+        self._evaluations = 0
         self._built_for: tuple[str | None, int | None] | None = None
         self._lock = asyncio.Lock()
         self._dirty = asyncio.Event()
@@ -88,6 +95,7 @@ class LogicTracker:
             if self._built_for != key:
                 self.status, self.error, self.error_details = "building", None, {}
                 self.world, self.evaluation = None, None
+                self.early_sphere, self.first_in_logic, self.excluded = {}, {}, frozenset()
                 try:
                     self.world = await asyncio.to_thread(self._build)
                 except LogicBuildError as e:
@@ -102,8 +110,18 @@ class LogicTracker:
             missing = set(st.missing)
             scouts = dict(st.scouts)
             receivers = receivers_for(st.slot, st.players) if st.slot is not None else frozenset()
-            self.evaluation = await asyncio.to_thread(
+            if not self.early_sphere:
+                start_items = [i for i in received if i.location < 0 and i.player == 0]
+                early = await asyncio.to_thread(
+                    self.world.evaluate, received=start_items, missing=missing, scouts=scouts, receivers=receivers)
+                self.early_sphere = {loc: early.sphere.get(loc) for loc in missing}
+                self.excluded = self.world.excluded_locations()
+            evaluation = await asyncio.to_thread(
                 self.world.evaluate, received=received, missing=missing, scouts=scouts, receivers=receivers)
+            self._evaluations += 1
+            for loc in evaluation.in_logic:
+                self.first_in_logic.setdefault(loc, self._evaluations)
+            self.evaluation = evaluation
             self.status = "ready"
 
     def _build(self) -> LogicWorld:
@@ -131,6 +149,7 @@ class LogicTracker:
             row["in_logic"] = sphere == 0
             row["logic"] = ("unknown" if ev is None else "in_logic" if sphere == 0
                             else "later" if sphere is not None else "blocked")
+            row["excluded"] = loc in self.excluded
         return rows
 
     def plan_sphere(self, n: int) -> list[int]:

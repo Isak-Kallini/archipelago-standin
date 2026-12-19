@@ -10,6 +10,7 @@ import contextlib
 import logging
 from typing import Any
 
+from .auto import AutoMode
 from .client import StandinClient
 from .config import Config
 from .sender import Sender
@@ -46,6 +47,8 @@ class Service:
         self.store = Store(config.data_dir / "standin.sqlite3")
         self.sender = Sender(self.client, self.tracker, self.store, default_dry_run=config.dry_run)
         self.changes = Changes()
+        self.auto = AutoMode(self.client, self.tracker, self.sender, self.store)
+        self.auto.add_change_listener(self.changes.bump)
         self.client.add_listener(self._on_client_event)
         self.sender.add_listener(self.changes.bump)
         self._tasks: list[asyncio.Task[Any]] = []
@@ -65,10 +68,12 @@ class Service:
 
     async def start(self) -> None:
         self.tracker.start()
+        self.auto.start()
         self._tasks = [asyncio.create_task(self.client.run(), name="client"),
                        asyncio.create_task(self._watch_tracker(), name="tracker-watch")]
 
     async def stop(self) -> None:
+        await self.auto.stop()
         await self.client.stop()
         await self.tracker.stop()
         for t in self._tasks:
@@ -108,6 +113,8 @@ class Service:
                 "spheres": spheres,
                 "blocked": len(ev.unreachable) if ev else None,
             },
+            "auto": {"enabled": self.auto.settings.enabled, "waiting": self.auto.waiting,
+                     "next_at": self.auto.next_at},
             "version": self.changes.version,
         }
 

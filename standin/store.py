@@ -98,9 +98,10 @@ class Store:
         with self._lock:
             return [dict(r) for r in self._db.execute(q, args).fetchall()]
 
-    def count_real_sends_since(self, since: float, source: str | None = None) -> int:
-        q = "SELECT COUNT(*) FROM sends WHERE ts >= ? AND status = 'sent'"
-        args: list[Any] = [since]
+    def count_sends_since(self, since: float, *, source: str | None = None,
+                          statuses: tuple[str, ...] = ("sent",)) -> int:
+        q = f"SELECT COUNT(*) FROM sends WHERE ts >= ? AND status IN ({','.join('?' * len(statuses))})"
+        args: list[Any] = [since, *statuses]
         if source:
             q += " AND source = ?"
             args.append(source)

@@ -18,6 +18,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .auto import AutoSettingsError
 from .sender import SendError
 from .service import Service
 
@@ -117,6 +118,19 @@ def create_app(service: Service) -> FastAPI:
         service.sender.set_dry_run(req.dry_run)
         await service.changes.bump()
         return {"dry_run": service.sender.dry_run}
+
+    @app.get("/api/auto", dependencies=[Depends(auth)])
+    async def auto_status() -> dict[str, Any]:
+        return service.auto.status()
+
+    @app.post("/api/auto", dependencies=[Depends(guard)])
+    async def auto_update(changes: dict[str, Any]) -> dict[str, Any]:
+        try:
+            service.auto.update(changes)
+        except AutoSettingsError as e:
+            raise HTTPException(400, str(e)) from e
+        await service.changes.bump()
+        return service.auto.status()
 
     @app.get("/api/events", dependencies=[Depends(auth)])
     async def events(request: Request) -> StreamingResponse:

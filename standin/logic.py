@@ -413,6 +413,12 @@ class LogicWorld:
             elif loc.address is None:
                 self.event_locations.append(loc)
 
+    def excluded_locations(self) -> frozenset[int]:
+        """Locations the world/options mark as excluded (never hold progression)."""
+        from BaseClasses import LocationProgressType  # type: ignore[import-not-found]
+        return frozenset(loc_id for loc_id, loc in self.location_by_id.items()
+                         if loc.progress_type == LocationProgressType.EXCLUDED)
+
     # -- items
 
     def _make_item(self, item_id: int, flags: int) -> Any:
