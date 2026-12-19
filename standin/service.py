@@ -296,4 +296,5 @@ class Service:
             log.warning("could not list games: %s", e)
             games = []
         return {"setup": s.public(), "problems": self._problems(), "files": files, "games": games,
+                "ap_version": ".".join(map(str, apenv.ap_version())),
                 "configured": self.session is not None, "restart_pending": self.restart_requested.is_set()}

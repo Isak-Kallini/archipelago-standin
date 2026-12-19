@@ -112,7 +112,8 @@ async def _serve(args: argparse.Namespace) -> int:
     service = Service(cfg)
     await service.start()
     server = uvicorn.Server(uvicorn.Config(create_app(service), host=cfg.web_host, port=cfg.web_port,
-                                           log_level="warning", access_log=False))
+                                           log_level="warning", access_log=False,
+                                           timeout_graceful_shutdown=3))
     logging.getLogger("standin").info("web UI on http://%s:%d", cfg.web_host, cfg.web_port)
 
     async def restart_on_request() -> None:

@@ -15,6 +15,11 @@ const ui = {
   tab: "unblock",
   auto: null,
   autoDirty: false,
+  setup: null,         // GET /api/setup
+  draft: null,         // the setup form's current values
+  setupDirty: false,
+  roomPlayers: null,
+  setupOpen: false,
 };
 
 // ------------------------------------------------------------------ helpers
@@ -61,6 +66,16 @@ function depthOf(sphere) { return Math.min(sphere, 5); }
 function renderStatus() {
   const s = ui.status;
   if (!s) return;
+  $("#dry-wrap").hidden = !s.configured;
+  if (!s.configured) {
+    $("#slot-name").textContent = "Stand-in";
+    document.title = "Stand-in setup";
+    $("#slot-meta").textContent = "Not set up yet";
+    $("#conn").dataset.state = "down";
+    $("#conn-text").textContent = "Not connected";
+    $("#auto-badge").hidden = true;
+    return;
+  }
   $("#slot-name").textContent = s.slot;
   document.title = `${s.slot} stand-in`;
   const bits = [s.game];
@@ -371,6 +386,282 @@ async function saveAuto(e) {
   } catch (err) { $("#auto-saved").textContent = err.message; }
 }
 
+// ------------------------------------------------------------------ setup
+
+const KIND_SINGLE = { players: "player_file", spoilers: "spoiler_file" };
+
+function draftFrom(setup) {
+  return {
+    how: setup.room_url || !setup.server ? "room" : "server",
+    room_url: setup.room_url || "",
+    server: setup.server || "",
+    slot: setup.slot || "",
+    game: setup.game || "",
+    password: "",
+    clearPassword: false,
+    player_file: setup.player_file,
+    apworlds: new Set(setup.apworlds),
+    spoiler_file: setup.spoiler_file,
+    overrides: Object.keys(setup.option_overrides || {}).length
+      ? Object.entries(setup.option_overrides).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n") : "",
+  };
+}
+
+function openSetup() {
+  ui.setupOpen = true;
+  document.body.classList.add("setup-mode");
+  $("#setup").hidden = false;
+  loadSetup().catch((e) => toast(e.message, true));
+}
+
+function closeSetup() {
+  ui.setupOpen = false;
+  document.body.classList.remove("setup-mode");
+  $("#setup").hidden = true;
+  refresh();
+}
+
+async function loadSetup() {
+  ui.setup = await api("/api/setup");
+  if (!ui.setupDirty || !ui.draft) ui.draft = draftFrom(ui.setup.setup);
+  renderSetup();
+}
+
+function filesOf(kind) { return ui.setup ? ui.setup.files[kind] : []; }
+
+function renderSetup() {
+  const v = ui.setup, d = ui.draft;
+  if (!v || !d) return;
+  $("#close-setup").hidden = !v.configured;
+  const problems = $("#setup-problems");
+  problems.replaceChildren(...v.problems.map((p) => el("li", {}, p)));
+  $("#ap-version").textContent = v.ap_version;
+
+  const stale = filesOf("worlds").filter((f) => f.load && f.load.status === "superseded" && f.in_use);
+  $("#restart-note").hidden = !(stale.length || v.restart_pending);
+  if (stale.length) $("#restart-text").textContent = `${stale.map((f) => f.name).join(", ")}: ${stale[0].load.message}.`;
+
+  for (const r of document.querySelectorAll('input[name="how"]')) r.checked = r.value === d.how;
+  $("#how-room").hidden = d.how !== "room";
+  $("#how-server").hidden = d.how !== "server";
+  setValue("#s-room", d.room_url);
+  setValue("#s-server", d.server);
+  setValue("#s-slot", d.slot);
+  setValue("#s-game", d.game);
+  setValue("#s-overrides", d.overrides);
+  $("#s-password-hint").textContent = v.setup.password_set
+    ? "A password is saved. Leave this empty to keep it." : "Leave empty if the room has none.";
+  $("#s-password-clear-wrap").hidden = !v.setup.password_set;
+  $("#s-password-clear").checked = d.clearPassword;
+  $("#game-list").replaceChildren(...v.games.map((g) => el("option", { value: g })));
+
+  renderSlotList();
+  for (const kind of ["players", "worlds", "spoilers"]) renderFiles(kind);
+  const gameKnown = !d.game || v.games.includes(d.game) ||
+    filesOf("worlds").some((f) => d.apworlds.has(f.name) && f.game === d.game);
+  $("#setup-note").textContent = gameKnown ? "" :
+    `No world for ${d.game} yet: upload its apworld to see logic. Sending by hand still works without it.`;
+}
+
+function setValue(sel, value) {
+  const node = $(sel);
+  if (document.activeElement !== node && node.value !== value) node.value = value;
+}
+
+function renderSlotList() {
+  const d = ui.draft;
+  const players = ui.roomPlayers;
+  $("#slot-pick").hidden = !players || d.how !== "room";
+  if (!players) return;
+  $("#slot-list").replaceChildren(...players.map((p) =>
+    el("label", {},
+      el("input", { type: "radio", name: "slot-choice", value: p.name, checked: p.name === d.slot,
+                    onchange: () => chooseSlot(p.name, p.game) }),
+      el("span", {}, p.name), el("span", { class: "game" }, p.game))));
+}
+
+function chooseSlot(name, game) {
+  const d = ui.draft;
+  d.slot = name;
+  d.game = game;
+  ui.setupDirty = true;
+  // Pick the files that go with this slot when there is an obvious match.
+  const yaml = filesOf("players").find((f) => (f.players || []).some((p) => p.name === name));
+  if (yaml) d.player_file = yaml.name;
+  for (const w of filesOf("worlds")) if (w.game === game) d.apworlds.add(w.name);
+  renderSetup();
+}
+
+function fileInfo(kind, f) {
+  if (f.error) return { text: f.error, bad: true };
+  if (kind === "players") {
+    return { text: f.players.map((p) => `${p.name} (${p.games.join(" or ") || "no game"})`).join(", ") };
+  }
+  if (kind === "spoilers") {
+    return { text: `Seed ${f.seed}, Archipelago ${f.ap_version}, ${plural(f.players.length, "player")}` };
+  }
+  const bits = [f.game || "Unknown game"];
+  if (f.world_version) bits.push(`version ${f.world_version}`);
+  if (f.load && f.load.status !== "loaded") return { text: `${bits.join(", ")}. ${f.load.message}.`, bad: f.load.status !== "builtin" };
+  if (f.load) bits.push("loaded");
+  return { text: bits.join(", ") };
+}
+
+function isChosen(kind, name) {
+  const d = ui.draft;
+  return kind === "worlds" ? d.apworlds.has(name) : d[KIND_SINGLE[kind]] === name;
+}
+
+function toggleChosen(kind, name) {
+  const d = ui.draft;
+  if (kind === "worlds") { if (d.apworlds.has(name)) d.apworlds.delete(name); else d.apworlds.add(name); }
+  else d[KIND_SINGLE[kind]] = d[KIND_SINGLE[kind]] === name ? null : name;
+  ui.setupDirty = true;
+  renderSetup();
+}
+
+function renderFiles(kind) {
+  const list = $(`#files-${kind}`);
+  list.replaceChildren(...filesOf(kind).map((f) => {
+    const chosen = isChosen(kind, f.name);
+    const info = fileInfo(kind, f);
+    return el("li", { class: chosen ? "chosen" : "" },
+      el("input", { type: kind === "worlds" ? "checkbox" : "radio", name: `use-${kind}`, checked: chosen,
+                    "aria-label": `Use ${f.name}`, onclick: (e) => { e.preventDefault(); toggleChosen(kind, f.name); } }),
+      el("span", { class: "fname" }, f.name),
+      el("button", { type: "button", class: "btn", disabled: f.in_use,
+                     title: f.in_use ? "In use by the saved setup" : null,
+                     onclick: () => deleteFile(kind, f.name) }, "Delete"),
+      el("span", { class: info.bad ? "finfo bad" : "finfo" }, info.text));
+  }));
+}
+
+async function deleteFile(kind, name) {
+  if (!confirm(`Delete ${name}?`)) return;
+  try {
+    const res = await fetch(`/api/files/${kind}/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "X-Standin": "1" } });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    if (isChosen(kind, name)) toggleChosen(kind, name);
+    toast(`Deleted ${name}`);
+    await loadSetup();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function uploadFiles(kind, fileList) {
+  for (const file of fileList) {
+    try {
+      const res = await fetch(`/api/files/${kind}?name=${encodeURIComponent(file.name)}`,
+        { method: "POST", headers: { "X-Standin": "1", "Content-Type": "application/octet-stream" }, body: file });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`${file.name}: ${body.detail || res.statusText}`);
+      autoChoose(kind, body);
+      toast(`Uploaded ${file.name}`);
+    } catch (e) { toast(e.message, true); }
+  }
+  await loadSetup();
+}
+
+function autoChoose(kind, f) {
+  const d = ui.draft;
+  ui.setupDirty = true;
+  if (kind === "players") {
+    const me = f.players.find((p) => p.name === d.slot);
+    if (me || (!d.slot && f.players.length === 1)) {
+      d.player_file = f.name;
+      if (!d.slot) d.slot = f.players[0].name;
+      if (!d.game && (me || f.players[0]).games.length === 1) d.game = (me || f.players[0]).games[0];
+    }
+  } else if (kind === "worlds") {
+    if (!d.game || f.game === d.game) d.apworlds.add(f.name);
+  } else {
+    d.spoiler_file = f.name;
+  }
+}
+
+async function lookUpRoom() {
+  const btn = $("#s-lookup");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/setup/room", { room_url: $("#s-room").value.trim() });
+    ui.roomPlayers = r.players;
+    renderSetup();
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+}
+
+async function saveSetup(e) {
+  e.preventDefault();
+  const d = ui.draft;
+  const body = {
+    room_url: d.how === "room" ? d.room_url.trim() || null : null,
+    server: d.how === "server" ? d.server.trim() || null : null,
+    slot: d.slot.trim() || null,
+    game: d.game.trim() || null,
+    password: d.clearPassword ? "" : (d.password ? d.password : null),
+    player_file: d.player_file,
+    apworlds: [...d.apworlds],
+    spoiler_file: d.spoiler_file,
+    option_overrides: d.overrides,
+  };
+  const wasConfigured = ui.setup && ui.setup.configured;
+  const btn = e.submitter || $("#setup-form button[type=submit]");
+  btn.disabled = true;
+  $("#setup-note").textContent = "Saving…";
+  try {
+    ui.setup = await api("/api/setup", body);
+    ui.setupDirty = false;
+    ui.draft = draftFrom(ui.setup.setup);
+    $("#s-password").value = "";
+    renderSetup();
+    if (ui.setup.configured && !ui.setup.problems.length) {
+      toast(wasConfigured ? "Setup saved" : "Setup saved, connecting");
+      closeSetup();
+    } else {
+      $("#setup-note").textContent = "Saved. Fill in what is missing above to connect.";
+    }
+  } catch (err) { $("#setup-note").textContent = err.message; }
+  finally { btn.disabled = false; }
+}
+
+async function restartService() {
+  if (!confirm("Restart the service? It reconnects to the multiworld after a few seconds.")) return;
+  let boot;
+  try { boot = (await api("/healthz")).boot; await api("/api/restart", {}); } catch (e) { toast(e.message, true); return; }
+  $("#restart-text").textContent = "Restarting…";
+  $("#restart-btn").disabled = true;
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try { if ((await api("/healthz")).boot !== boot) { location.reload(); return; } } catch (_) { /* still down */ }
+  }
+  toast("The service did not come back. Check that it is running.", true);
+}
+
+function wireSetup() {
+  $("#open-setup").addEventListener("click", openSetup);
+  $("#close-setup").addEventListener("click", closeSetup);
+  $("#s-lookup").addEventListener("click", lookUpRoom);
+  $("#restart-btn").addEventListener("click", restartService);
+  $("#setup-form").addEventListener("submit", saveSetup);
+  for (const r of document.querySelectorAll('input[name="how"]')) {
+    r.addEventListener("change", () => { ui.draft.how = r.value; ui.setupDirty = true; renderSetup(); });
+  }
+  const bind = (sel, key, after) => $(sel).addEventListener("input", (e) => {
+    ui.draft[key] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    ui.setupDirty = true;
+    if (after) after();
+  });
+  bind("#s-room", "room_url", () => { ui.roomPlayers = null; renderSlotList(); });
+  bind("#s-server", "server");
+  bind("#s-slot", "slot", renderSlotList);
+  bind("#s-game", "game");
+  bind("#s-password", "password");
+  bind("#s-password-clear", "clearPassword");
+  bind("#s-overrides", "overrides");
+  for (const input of document.querySelectorAll("input[data-upload]")) {
+    input.addEventListener("change", () => { uploadFiles(input.dataset.upload, [...input.files]); input.value = ""; });
+  }
+}
+
 // ------------------------------------------------------------------ refresh loop
 
 let refreshing = false;
@@ -379,7 +670,15 @@ async function refresh() {
   if (refreshing) { again = true; return; }
   refreshing = true;
   try {
-    const [status, locs, players] = await Promise.all([api("/api/status"), api("/api/locations"), api("/api/players")]);
+    const status = await api("/api/status");
+    ui.status = status;
+    if (!status.configured) {
+      renderStatus();
+      if (!ui.setupOpen) openSetup(); else await loadSetup();
+      return;
+    }
+    if (ui.setupOpen) await loadSetup();
+    const [locs, players] = await Promise.all([api("/api/locations"), api("/api/players")]);
     const playersChanged = JSON.stringify(players) !== JSON.stringify(ui.players);
     ui.status = status; ui.rows = locs.rows; ui.players = players;
     renderStatus();
@@ -471,6 +770,7 @@ function showTab(name) {
 }
 
 wire();
+wireSetup();
 loadUnblock();
 refresh();
 connectEvents();

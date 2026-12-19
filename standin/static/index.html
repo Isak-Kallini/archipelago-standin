@@ -19,6 +19,7 @@
       <span id="conn-text">Not connected</span>
     </div>
     <button type="button" class="auto-badge" id="auto-badge" hidden></button>
+    <button type="button" class="link-btn" id="open-setup">Setup</button>
   </div>
   <label class="dry" id="dry-wrap">
     <input type="checkbox" id="dry-toggle" role="switch">
@@ -26,6 +27,98 @@
     <span class="dry-text"><strong id="dry-title">Dry run</strong><span id="dry-sub">Sends are only logged</span></span>
   </label>
 </header>
+
+<section id="setup" class="setup" aria-labelledby="setup-title" hidden>
+  <div class="setup-head">
+    <h2 id="setup-title">Setup</h2>
+    <button type="button" class="btn" id="close-setup">Back to the locations</button>
+  </div>
+  <ul id="setup-problems" class="problems" aria-live="polite"></ul>
+  <div id="restart-note" class="restart-note" hidden>
+    <p id="restart-text">A different version of an apworld is already loaded. Restart the service to use the new one.</p>
+    <button type="button" class="btn" id="restart-btn">Restart the service</button>
+  </div>
+
+  <form id="setup-form" class="setup-grid" autocomplete="off">
+    <fieldset class="setup-block">
+      <legend>Multiworld</legend>
+      <div class="how" role="radiogroup" aria-label="How to find the server">
+        <label><input type="radio" name="how" value="room" checked> Room link</label>
+        <label><input type="radio" name="how" value="server"> Server address</label>
+      </div>
+      <div id="how-room">
+        <label for="s-room" class="field-label">Room link</label>
+        <div class="inline">
+          <input id="s-room" type="url" placeholder="https://archipelago.gg/room/…">
+          <button type="button" class="btn" id="s-lookup">Find slots</button>
+        </div>
+        <p class="hint">Finding slots reads the room's player list without joining the room.</p>
+      </div>
+      <div id="how-server" hidden>
+        <label for="s-server" class="field-label">Server address</label>
+        <input id="s-server" type="text" placeholder="archipelago.gg:38281" spellcheck="false">
+      </div>
+
+      <div id="slot-pick" class="slot-pick" hidden>
+        <p class="field-label" id="slot-pick-label">Stand in for</p>
+        <div id="slot-list" class="slot-list" role="radiogroup" aria-labelledby="slot-pick-label"></div>
+      </div>
+      <div class="pair">
+        <div>
+          <label for="s-slot" class="field-label">Slot name</label>
+          <input id="s-slot" type="text" spellcheck="false">
+        </div>
+        <div>
+          <label for="s-game" class="field-label">Game</label>
+          <input id="s-game" type="text" list="game-list" spellcheck="false">
+          <datalist id="game-list"></datalist>
+        </div>
+      </div>
+      <label for="s-password" class="field-label">Room password</label>
+      <input id="s-password" type="password" autocomplete="new-password">
+      <p class="hint" id="s-password-hint">Leave empty if the room has none.</p>
+      <label class="check" id="s-password-clear-wrap" hidden><input id="s-password-clear" type="checkbox"> Remove the saved password</label>
+    </fieldset>
+
+    <fieldset class="setup-block files">
+      <legend>Files</legend>
+      <div class="file-group" data-kind="players">
+        <div class="file-head">
+          <h3>Player file</h3>
+          <label class="btn upload">Upload YAML<input type="file" accept=".yaml,.yml" data-upload="players" multiple hidden></label>
+        </div>
+        <p class="hint">The slot's player YAML. Needed for logic when the game can't rebuild itself from the server.</p>
+        <ul class="file-list" id="files-players"></ul>
+      </div>
+      <div class="file-group" data-kind="worlds">
+        <div class="file-head">
+          <h3>Apworlds</h3>
+          <label class="btn upload">Upload apworld<input type="file" accept=".apworld" data-upload="worlds" multiple hidden></label>
+        </div>
+        <p class="hint">For games that don't come with Archipelago <span id="ap-version"></span>. An apworld is code that runs in this service: upload only ones you trust.</p>
+        <ul class="file-list" id="files-worlds"></ul>
+      </div>
+      <div class="file-group" data-kind="spoilers">
+        <div class="file-head">
+          <h3>Spoiler log</h3>
+          <label class="btn upload">Upload spoiler<input type="file" accept=".txt" data-upload="spoilers" hidden></label>
+        </div>
+        <p class="hint">Optional. Supplies the rolled values of options that were random in the YAML.</p>
+        <ul class="file-list" id="files-spoilers"></ul>
+      </div>
+      <details class="overrides">
+        <summary>Option overrides</summary>
+        <p class="hint">YAML, one option per line, e.g. <code>keys_behind_bosses: true</code>. Wins over the spoiler log.</p>
+        <textarea id="s-overrides" rows="4" spellcheck="false" aria-label="Option overrides"></textarea>
+      </details>
+    </fieldset>
+
+    <div class="setup-actions">
+      <p id="setup-note" class="meta" aria-live="polite"></p>
+      <button type="submit" class="btn primary">Save and connect</button>
+    </div>
+  </form>
+</section>
 
 <section class="chart" aria-labelledby="chart-title">
   <div class="chart-head">

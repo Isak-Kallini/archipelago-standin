@@ -181,4 +181,4 @@ async def test_restart_request(blank) -> None:  # type: ignore[no-untyped-def]
     svc, c = blank
     assert (await c.post("/api/restart", headers=H)).json() == {"restarting": True}
     assert svc.restart_requested.is_set()
-    assert (await c.get("/healthz")).json() == {"status": "ok"}
+    assert (await c.get("/healthz")).json()["status"] == "ok"

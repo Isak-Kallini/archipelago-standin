@@ -55,9 +55,11 @@ def create_app(service: Service) -> FastAPI:
     async def not_configured(request: Request, exc: NotConfigured) -> JSONResponse:
         return JSONResponse({"detail": "Set up the slot first"}, status_code=503)
 
+    boot = secrets.token_hex(8)  # changes when the process restarts
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "boot": boot}
 
     def auth(creds: HTTPBasicCredentials | None = Depends(basic)) -> None:
         if password is None:
@@ -208,7 +210,7 @@ def create_app(service: Service) -> FastAPI:
     async def events(request: Request) -> StreamingResponse:
         async def stream():  # type: ignore[no-untyped-def]
             version = -1
-            while not await request.is_disconnected():
+            while not await request.is_disconnected() and not service.restart_requested.is_set():
                 new = await service.changes.wait_newer(version, timeout=15)
                 if new != version:
                     version = new
