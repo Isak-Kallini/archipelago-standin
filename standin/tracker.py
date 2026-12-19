@@ -61,6 +61,14 @@ class LogicTracker:
             await asyncio.gather(self._task, return_exceptions=True)
             self._task = None
 
+    def rebuild(self, config: Any) -> None:
+        """Use new logic inputs (player file, apworlds, spoiler, overrides): rebuild the world."""
+        self.config = config
+        self._built_for = None
+        if self.client.synced.is_set():
+            self._fresh.clear()
+            self._dirty.set()
+
     async def _on_event(self, event: str, data: dict[str, Any]) -> None:
         if event in ("synced", "items", "checked") and self.client.synced.is_set():
             self._fresh.clear()

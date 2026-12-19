@@ -62,7 +62,7 @@ class NotReady(RuntimeError):
 class StandinClient:
     def __init__(self, config: Config, *, reconnect_delay: tuple[float, float] = (2.0, 60.0),
                  refused_delay: float = 300.0, stop_on_refusal: bool = False):
-        apenv.init(config.ap_path)
+        apenv.init(config.ap_path, user_dir=Path(config.data_dir) / "archipelago")
         import NetUtils  # type: ignore[import-not-found]
         self._encode = NetUtils.encode
         self._decode = NetUtils.decode

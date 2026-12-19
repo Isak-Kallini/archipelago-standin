@@ -10,11 +10,12 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 from collections import Counter
 
 from .client import StandinClient
-from .config import ConfigError, load_config
+from .config import Config, ConfigError, load_config
 from .tracker import LogicTracker
 
 
@@ -51,7 +52,7 @@ def _print_table(client: StandinClient, tracker: LogicTracker | None) -> None:
 
 
 async def _scout(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    cfg = _connect_config(args.config)
     client = StandinClient(cfg, stop_on_refusal=True)
     task = asyncio.create_task(client.run())
     try:
@@ -90,7 +91,7 @@ async def _scout(args: argparse.Namespace) -> int:
 
 
 async def _watch(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    cfg = _connect_config(args.config)
     client = StandinClient(cfg)
 
     def listener(event: str, data: dict) -> None:
@@ -107,18 +108,36 @@ async def _serve(args: argparse.Namespace) -> int:
     from .service import Service
     from .web import create_app
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config)  # the slot setup itself may be empty: it is done in the web UI
     service = Service(cfg)
     await service.start()
     server = uvicorn.Server(uvicorn.Config(create_app(service), host=cfg.web_host, port=cfg.web_port,
                                            log_level="warning", access_log=False))
-    logging.getLogger("standin").info("web UI on http://%s:%d (dry run %s)", cfg.web_host, cfg.web_port,
-                                      "on" if service.sender.dry_run else "OFF")
+    logging.getLogger("standin").info("web UI on http://%s:%d", cfg.web_host, cfg.web_port)
+
+    async def restart_on_request() -> None:
+        await service.restart_requested.wait()
+        await asyncio.sleep(0.5)  # let the response that asked for it go out
+        server.should_exit = True
+
+    watcher = asyncio.create_task(restart_on_request())
     try:
         await server.serve()
     finally:
+        watcher.cancel()
         await service.stop()
-    return 0
+    return RESTART if service.restart_requested.is_set() else 0
+
+
+RESTART = 75
+
+
+def _connect_config(path: str | None) -> Config:
+    cfg = load_config(path)
+    problems = cfg.connection_problems()
+    if problems:
+        raise ConfigError("; ".join(problems))
+    return cfg
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +158,13 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         runner = {"scout": _scout, "watch": _watch, "serve": _serve}[args.command]
-        return asyncio.run(runner(args))
+        code = asyncio.run(runner(args))
+        if code == RESTART:
+            # Restart in place (same PID, so it works the same in and out of a container).
+            logging.getLogger("standin").info("restarting")
+            logging.shutdown()
+            os.execv(sys.executable, [sys.executable, "-m", "standin", *(argv if argv is not None else sys.argv[1:])])
+        return code
     except ConfigError as e:
         print(f"config error: {e}", file=sys.stderr)
         return 2

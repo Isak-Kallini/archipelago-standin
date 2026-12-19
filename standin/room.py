@@ -13,6 +13,7 @@ import re
 import ssl
 import urllib.request
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlparse
 
 import certifi
@@ -75,3 +76,22 @@ async def resolve_room(url: str, wake: bool = True) -> str:
     if not isinstance(port, int) or port <= 0:
         raise RoomError(f"room {ref.room_id} has no port yet (last_port={port!r})")
     return f"{ref.host}:{port}"
+
+
+async def room_players(url: str) -> dict[str, Any]:
+    """Slots in the room (name and game) and its last known address.
+
+    Reads only the room's status API: it does not open the room page or connect, so it
+    neither wakes the room nor announces anyone in it.
+    """
+    ref = parse_room_url(url)
+    try:
+        status = json.loads(await asyncio.to_thread(_get, ref.status_url))
+    except Exception as e:
+        raise RoomError(f"could not read room status from {ref.status_url}: {e}") from e
+    players = [{"name": p[0], "game": p[1]} for p in status.get("players") or []
+               if isinstance(p, (list, tuple)) and len(p) >= 2]
+    if not players:
+        raise RoomError("the room status lists no players")
+    port = status.get("last_port")
+    return {"players": players, "server": f"{ref.host}:{port}" if isinstance(port, int) and port > 0 else None}

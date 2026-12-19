@@ -27,8 +27,7 @@ async def _start(service: Service) -> None:
 
 @contextlib.asynccontextmanager
 async def _service(server: MultiServer, tmp_path: Path, **overrides) -> AsyncIterator[Service]:
-    svc = Service(make_config(server, tmp_path, **overrides))
-    svc.client._reconnect_delay = (0.2, 1.0)
+    svc = Service(make_config(server, tmp_path, **overrides), client_kwargs={"reconnect_delay": (0.2, 1.0)})
     try:
         await _start(svc)
         yield svc

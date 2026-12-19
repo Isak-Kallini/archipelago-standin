@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import inspect
 import logging
-import shutil
 import sys
 import threading
 import types
@@ -66,33 +66,147 @@ def _quiet_logging(level: int = logging.CRITICAL) -> Iterator[None]:
         root.setLevel(old)
 
 
-def load_worlds(apworlds: Iterable[Path] = ()) -> dict[str, str]:
-    """Install extra .apworld files into AP's custom_worlds and import all worlds once.
+@dataclass
+class ApworldLoad:
+    """What happened to one uploaded .apworld."""
+    name: str
+    sha: str
+    status: str            # loaded | builtin | superseded | failed
+    game: str | None = None
+    message: str = ""
 
-    Returns AP's ``failed_world_loads`` (world -> reason). Worlds we don't use failing
-    to import (missing optional deps) is normal and only logged at debug level.
-    """
+
+_apworld_loads: dict[str, ApworldLoad] = {}   # by content hash
+
+
+def _import_worlds() -> None:
     global _worlds_loaded
+    if not _worlds_loaded:
+        with _quiet_logging():
+            __import__("worlds")  # registers every built-in world (slow part, ~1s)
+        _worlds_loaded = True
+
+
+def load_worlds(apworlds: Iterable[Path] = ()) -> dict[str, str]:
+    """Import AP's worlds once, then load each given .apworld that is not loaded yet.
+
+    Apworlds are loaded from a private copy (keyed by content hash) so a file replaced on
+    disk never changes code that is already imported. A game can only be registered once
+    per process: an apworld for a game that is built in, or already loaded from another
+    file, is reported (see ``apworld_loads``) and not used; switching versions of a loaded
+    apworld needs a restart. Returns AP's ``failed_world_loads``.
+    """
     apenv.init()
     with _worlds_lock:
-        if not _worlds_loaded:
-            import Utils  # type: ignore[import-not-found]
-            custom = Path(Utils.user_path("custom_worlds"))
-            custom.mkdir(parents=True, exist_ok=True)
-            for src in apworlds:
-                src = Path(src)
-                if src.suffix != ".apworld" or not src.is_file():
-                    raise LogicBuildError(f"not an .apworld file: {src}")
-                dest = custom / src.name
-                if not dest.exists() or dest.read_bytes() != src.read_bytes():
-                    shutil.copyfile(src, dest)
-            with _quiet_logging():
-                __import__("worlds")  # registers every world (slow part, ~1s)
-            _worlds_loaded = True
+        _import_worlds()
+        for src in apworlds:
+            _load_apworld(Path(src))
         import worlds  # type: ignore[import-not-found]
         for name, reason in worlds.failed_world_loads.items():
             log.debug("world %s failed to load: %s", name, reason.strip().splitlines()[-1:])
         return dict(worlds.failed_world_loads)
+
+
+def apworld_load(path: Path) -> ApworldLoad | None:
+    """The load result for this file's current contents, if it was loaded in this process."""
+    try:
+        return _apworld_loads.get(hashlib.sha256(Path(path).read_bytes()).hexdigest())
+    except OSError:
+        return None
+
+
+def installed_games() -> list[str]:
+    """Games this process can rebuild: built-in worlds plus apworlds loaded so far."""
+    apenv.init()
+    with _worlds_lock:
+        _import_worlds()
+    from worlds.AutoWorld import AutoWorldRegister  # type: ignore[import-not-found]
+    return sorted(g for g in AutoWorldRegister.world_types if g != "Archipelago")
+
+
+def _load_apworld(src: Path) -> ApworldLoad:
+    if src.suffix != ".apworld" or not src.is_file():
+        raise LogicBuildError(f"not an .apworld file: {src}")
+    data = src.read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    if sha in _apworld_loads:
+        return _apworld_loads[sha]
+    import Utils  # type: ignore[import-not-found]
+    import worlds  # type: ignore[import-not-found]
+    from worlds.AutoWorld import AutoWorldRegister  # type: ignore[import-not-found]
+    from worlds.Files import APWorldContainer, InvalidDataError  # type: ignore[import-not-found]
+
+    copy = Path(Utils.user_path("standin_apworlds")) / sha[:16] / src.name
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    if not copy.exists():
+        copy.write_bytes(data)
+    module = f"worlds.{copy.stem}"
+    result = ApworldLoad(src.name, sha, "failed")
+    _apworld_loads[sha] = result
+    container = APWorldContainer(str(copy))
+    try:
+        container.read()
+    except InvalidDataError as e:
+        log.warning("%s has no valid manifest (%s); loading anyway", src.name, e)
+    except Exception as e:  # BadZipFile and friends
+        result.message = f"not a valid apworld: {e}"
+        return result
+    result.game = container.game
+    version = tuple(Utils.version_tuple)
+    if container.minimum_ap_version and container.minimum_ap_version > version:
+        result.message = (f"needs Archipelago {'.'.join(map(str, container.minimum_ap_version))} or newer; "
+                          f"this service runs {'.'.join(map(str, version))}")
+        return result
+    if container.maximum_ap_version and container.maximum_ap_version < version:
+        result.message = (f"supports Archipelago up to {'.'.join(map(str, container.maximum_ap_version))}; "
+                          f"this service runs {'.'.join(map(str, version))}")
+        return result
+    if container.game and container.game in AutoWorldRegister.world_types:
+        return _already_registered(result, container.game)
+    if module in sys.modules:
+        owner = getattr(sys.modules[module], "__file__", "") or ""
+        result.status = "superseded"
+        result.message = (f"another {src.name} is already loaded; restart the service to use this one"
+                          if "standin_apworlds" in owner else
+                          f"a built-in world already uses the name {copy.stem!r}")
+        return result
+    source = worlds.WorldSource(str(copy), is_zip=True, relative=False)
+    worlds.add_apworld_spec(source, container)
+    before = set(AutoWorldRegister.world_types)
+    with _quiet_logging():
+        ok = source.load()
+    added = [g for g in AutoWorldRegister.world_types if g not in before]
+    if not ok or not added:
+        reason = worlds.failed_world_loads.get(copy.stem, "")
+        last = reason.strip().splitlines()[-1] if reason.strip() else "it registered no game"
+        result.message = f"could not be loaded: {last}"
+        return result
+    result.game = added[0]
+    result.status = "loaded"
+    cls = AutoWorldRegister.world_types[result.game]
+    if container.world_version:
+        cls.world_version = container.world_version
+    with contextlib.suppress(Exception):
+        import zipfile
+        with zipfile.ZipFile(copy) as zf:
+            manifest = container.read_contents(zf)
+        manifest.pop("version", None)
+        manifest.pop("compatible_version", None)
+        cls.manifest = manifest
+    log.info("loaded %s (%s)", src.name, result.game)
+    return result
+
+
+def _already_registered(result: ApworldLoad, game: str) -> ApworldLoad:
+    from worlds.AutoWorld import AutoWorldRegister  # type: ignore[import-not-found]
+    owner = getattr(sys.modules.get(AutoWorldRegister.world_types[game].__module__), "__file__", "") or ""
+    if "standin_apworlds" in owner:
+        result.status = "superseded"
+        result.message = f"another apworld for {game} is already loaded; restart the service to use this one"
+    else:
+        result.status = "builtin"
+        result.message = f"{game} is built into this Archipelago version; that version is used instead"
+    return result
 
 
 def world_class(game: str) -> Any:

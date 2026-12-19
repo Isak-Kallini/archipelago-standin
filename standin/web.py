@@ -13,14 +13,17 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auto import AutoSettingsError
+from .files import KINDS, MAX_BYTES, FileError
+from .room import RoomError, room_players
 from .sender import SendError
-from .service import Service
+from .service import NotConfigured, Service
+from .setup import SetupError
 
 STATIC = Path(__file__).parent / "static"
 
@@ -39,10 +42,22 @@ class SettingsRequest(BaseModel):
     dry_run: bool
 
 
+class RoomLookupRequest(BaseModel):
+    room_url: str
+
+
 def create_app(service: Service) -> FastAPI:
     app = FastAPI(title="Archipelago stand-in", docs_url=None, redoc_url=None, openapi_url=None)
     basic = HTTPBasic(auto_error=False)
-    password = service.config.web_password
+    password = service.base_config.web_password
+
+    @app.exception_handler(NotConfigured)
+    async def not_configured(request: Request, exc: NotConfigured) -> JSONResponse:
+        return JSONResponse({"detail": "Set up the slot first"}, status_code=503)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
 
     def auth(creds: HTTPBasicCredentials | None = Depends(basic)) -> None:
         if password is None:
@@ -131,6 +146,63 @@ def create_app(service: Service) -> FastAPI:
             raise HTTPException(400, str(e)) from e
         await service.changes.bump()
         return service.auto.status()
+
+    # ------------------------------------------------------------------ setup & files
+
+    @app.get("/api/setup", dependencies=[Depends(auth)])
+    async def setup_view() -> dict[str, Any]:
+        return await asyncio.to_thread(service.setup_view)
+
+    @app.post("/api/setup", dependencies=[Depends(guard)])
+    async def setup_update(changes: dict[str, Any]) -> dict[str, Any]:
+        try:
+            await service.apply_setup(changes)
+        except SetupError as e:
+            raise HTTPException(400, str(e)) from e
+        return await asyncio.to_thread(service.setup_view)
+
+    @app.post("/api/setup/room", dependencies=[Depends(guard)])
+    async def room_lookup(req: RoomLookupRequest) -> dict[str, Any]:
+        try:
+            return await room_players(req.room_url.strip())
+        except RoomError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/files/{kind}", dependencies=[Depends(guard)])
+    async def upload(kind: str, name: str, request: Request) -> dict[str, Any]:
+        if kind not in KINDS:
+            raise HTTPException(404, "unknown file kind")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_BYTES[kind]:
+                raise HTTPException(413, f"file is too large (limit {MAX_BYTES[kind] // (1024 * 1024)} MB)")
+        replacing_in_use = service.setup.uses(kind, name)
+        try:
+            stored = await asyncio.to_thread(service.files.save, kind, name, bytes(data))
+        except FileError as e:
+            raise HTTPException(400, str(e)) from e
+        if replacing_in_use:
+            await service.file_replaced(kind, name)
+        await service.changes.bump()
+        return stored.as_dict()
+
+    @app.delete("/api/files/{kind}/{name}", dependencies=[Depends(guard)])
+    async def delete_file(kind: str, name: str) -> dict[str, Any]:
+        if kind not in KINDS:
+            raise HTTPException(404, "unknown file kind")
+        if service.setup.uses(kind, name):
+            raise HTTPException(409, f"{name} is used by the current setup; choose another file first")
+        try:
+            service.files.delete(kind, name)
+        except FileError as e:
+            raise HTTPException(404, str(e)) from e
+        return {"deleted": name}
+
+    @app.post("/api/restart", dependencies=[Depends(guard)])
+    async def restart() -> dict[str, Any]:
+        service.request_restart()
+        return {"restarting": True}
 
     @app.get("/api/events", dependencies=[Depends(auth)])
     async def events(request: Request) -> StreamingResponse:

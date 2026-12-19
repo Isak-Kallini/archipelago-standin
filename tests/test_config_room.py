@@ -35,10 +35,13 @@ def test_env_overrides(tmp_path: Path) -> None:
 
 
 def test_config_errors(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError):
-        load_config(None, env={"STANDIN_SLOT": "X", "STANDIN_GAME": "TUNIC"})  # no server/room
-    with pytest.raises(ConfigError):
-        load_config(None, env={"STANDIN_SERVER": "a:1", "STANDIN_GAME": "TUNIC"})  # no slot
+    # Connection settings are optional (set up in the web UI), but reported as missing.
+    assert load_config(None, env={}).connection_problems() == [
+        "Set a room link or a server address", "Choose the slot to stand in for",
+        "Set the slot's game (or pick a player file or room that names it)"]
+    assert load_config(None, env={"STANDIN_SLOT": "X", "STANDIN_GAME": "TUNIC",
+                                  "STANDIN_SERVER": "a:1"}).connection_problems() == []
+    assert load_config(None, env={"STANDIN_WEB_PASSWORD": ""}).web_password is None
     p = tmp_path / "c.yaml"
     p.write_text("slot: X\nserver: a:1\ngame: TUNIC\ntypo_key: 1\n")
     with pytest.raises(ConfigError):

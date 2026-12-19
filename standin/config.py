@@ -1,20 +1,22 @@
-"""Service configuration: a YAML file, with environment-variable overrides.
+"""Service configuration.
+
+Two layers:
+
+* **Startup settings** (this file / environment, ``STANDIN_*``): ``data_dir``, ``ap_path``,
+  ``web_host``, ``web_port``, ``web_password``, initial ``dry_run``.
+* **Slot setup** (server/room, slot, game, password, player file, apworlds, spoiler, option
+  overrides): edited in the web UI and saved in the data folder. Values for these in the
+  config file or environment are used once, to seed the saved setup when there is none yet.
 
 Example ``config.yaml``::
 
-    server: archipelago.gg:38281          # or wss://host:port, or omit and use room_url
-    room_url: https://archipelago.gg/room/AbCdEf   # optional; resolves the current port
+    room_url: https://archipelago.gg/room/AbCdEf   # or server: host:port
     slot: AbsentFox
-    game: TUNIC                             # optional if player_yaml is given
     password: null
-    player_yaml: /config/AbsentFox.yaml     # used for `game` and (stage 2) logic fallback
-    apworlds: [/config/apworlds/tunic.apworld]
-    data_dir: /data
-    expected_ap_version: 0.6.8
+    player_yaml: ./players/AbsentFox.yaml
+    apworlds: [./worlds/tunic.apworld]
+    data_dir: ./data
     dry_run: true
-
-Environment overrides use the ``STANDIN_`` prefix, e.g. ``STANDIN_SLOT``,
-``STANDIN_PASSWORD``, ``STANDIN_SERVER``, ``STANDIN_ROOM_URL``, ``STANDIN_DRY_RUN``.
 """
 from __future__ import annotations
 
@@ -31,9 +33,13 @@ class ConfigError(ValueError):
     pass
 
 
+SETUP_FIELDS = ("server", "room_url", "slot", "game", "password", "player_yaml", "apworlds", "spoiler",
+                "option_overrides")
+
+
 @dataclass
 class Config:
-    slot: str
+    slot: str | None = None
     server: str | None = None
     room_url: str | None = None
     game: str | None = None
@@ -54,8 +60,6 @@ class Config:
     web_password: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.server and not self.room_url:
-            raise ConfigError("either `server` or `room_url` must be set")
         if self.player_yaml is not None:
             self.player_yaml = Path(self.player_yaml)
         self.apworlds = [Path(p) for p in self.apworlds]
@@ -66,10 +70,28 @@ class Config:
             self.spoiler = Path(self.spoiler)
         if not isinstance(self.option_overrides, dict):
             raise ConfigError("`option_overrides` must be a mapping of option name to value")
+        for name in ("server", "room_url", "slot", "game", "password", "web_password"):
+            if getattr(self, name) == "":
+                setattr(self, name, None)
+        if not self.game and self.player_yaml is not None and self.slot:
+            try:
+                self.game = self._game_from_yaml()
+            except (ConfigError, OSError, yaml.YAMLError):
+                pass  # reported by connection_problems()
+
+    def connection_problems(self) -> list[str]:
+        """What is missing before this config can connect; empty when ready."""
+        problems = []
+        if not self.server and not self.room_url:
+            problems.append("Set a room link or a server address")
+        if not self.slot:
+            problems.append("Choose the slot to stand in for")
         if not self.game:
-            self.game = self._game_from_yaml()
-        if not self.game:
-            raise ConfigError("`game` must be set (or `player_yaml` must name a single game)")
+            problems.append("Set the slot's game (or pick a player file or room that names it)")
+        return problems
+
+    def setup_values(self) -> dict[str, Any]:
+        return {name: getattr(self, name) for name in SETUP_FIELDS}
 
     def _game_from_yaml(self) -> str | None:
         if self.player_yaml is None:
@@ -134,6 +156,4 @@ def load_config(path: str | os.PathLike | None = None, env: dict[str, str] | Non
         key = f"STANDIN_{name.upper()}"
         if key in env:
             data[name] = _coerce(name, env[key], data.get(name))
-    if "slot" not in data:
-        raise ConfigError("`slot` is required")
     return Config(**data)

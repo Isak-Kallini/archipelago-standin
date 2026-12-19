@@ -21,8 +21,12 @@ def ap_path() -> Path:
     return _ap_path
 
 
-def init(path: str | os.PathLike | None = None) -> Path:
-    """Put the AP checkout on sys.path. Idempotent; the first call wins."""
+def init(path: str | os.PathLike | None = None, user_dir: str | os.PathLike | None = None) -> Path:
+    """Put the AP checkout on sys.path. Idempotent; the first call wins.
+
+    ``user_dir`` replaces AP's writable "user path" (custom_worlds, logs, host.yaml) so the
+    checkout itself can stay read-only, e.g. inside a container image.
+    """
     global _ap_path
     if _ap_path is not None:
         return _ap_path
@@ -33,6 +37,11 @@ def init(path: str | os.PathLike | None = None) -> Path:
     os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")
     if str(resolved) not in sys.path:
         sys.path.insert(0, str(resolved))
+    if user_dir is not None:
+        user = Path(user_dir).resolve()
+        user.mkdir(parents=True, exist_ok=True)
+        import Utils  # type: ignore[import-not-found]
+        Utils.user_path.cached_path = str(user)
     # Never let AP rewrite its host.yaml at exit (it also asserts when run under pytest).
     import settings as ap_settings  # type: ignore[import-not-found]
     ap_settings.skip_autosave = True
