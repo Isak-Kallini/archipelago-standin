@@ -1,0 +1,14 @@
+name: AbsentFox
+game: TUNIC
+description: Stand-in test slot (absent player)
+TUNIC:
+  sword_progression: true
+  start_with_sword: false
+  keys_behind_bosses: random
+  ability_shuffling: true
+  hexagon_quest: false
+  shuffle_ladders: true
+  entrance_rando: true
+  laurels_location: anywhere
+  fool_traps: normal
+  progression_balancing: 50

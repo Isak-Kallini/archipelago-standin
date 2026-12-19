@@ -36,13 +36,18 @@ class Generated:
 
 
 def generate(out_dir: Path, seed: int = TEST_SEED) -> Generated:
+    if not sorted(PLAYERS_DIR.glob("*.yaml")):
+        raise RuntimeError(f"no player YAMLs in {PLAYERS_DIR}; are they committed?")
     ap = apenv.init()
     out_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    proc = subprocess.run(
         [sys.executable, "Generate.py", "--player_files_path", str(PLAYERS_DIR),
          "--outputpath", str(out_dir), "--seed", str(seed), "--spoiler", "3"],
-        cwd=ap, env=_env(), stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=600,
+        cwd=ap, env=_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600,
     )
+    if proc.returncode != 0:
+        output = (proc.stdout + proc.stderr).strip().splitlines()
+        raise RuntimeError(f"Generate.py exited with {proc.returncode}; last output:\n" + "\n".join(output[-30:]))
     (archive,) = out_dir.glob("AP_*.zip")
     with zipfile.ZipFile(archive) as zf:
         zf.extractall(out_dir)

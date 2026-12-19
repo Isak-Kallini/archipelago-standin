@@ -5,7 +5,8 @@ __pycache__/
 .pytest_cache/
 
 # your setup: may contain passwords, personal player files and third-party apworlds
-config.yaml
-data/
-players/
-worlds/
+# (anchored to the top folder, so tests/fixtures/players/ is still tracked)
+/config.yaml
+/data/
+/players/
+/worlds/

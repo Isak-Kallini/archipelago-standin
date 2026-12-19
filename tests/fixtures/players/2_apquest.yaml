@@ -1,0 +1,6 @@
+name: QuestBuddy
+game: APQuest
+APQuest:
+  hard_mode: false
+  hammer: true
+  extra_starting_chest: true
