@@ -98,10 +98,14 @@ There are also two command-line tools that use the slot settings in `config.yaml
 
 ```sh
 .venv/bin/python -m pytest
+.venv/bin/python -m pyflakes standin tests   # lint
 ```
 
 The tests generate a small three-player multiworld and run it on a real local Archipelago
-server.
+server. CI runs both on every push and pull request.
+
+If you're changing the code (yourself or with an AI agent), read [AGENTS.md](AGENTS.md) first.
+It lists the safety rules the tool must keep.
 
 ## License
 
